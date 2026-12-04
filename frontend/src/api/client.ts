@@ -17,6 +17,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Who is calling: sent as x-actor / x-role (PUT /config/slo and /autonomy read x-actor). */
+const identity = { actor: 'operator', role: '' }
+export function setRequestIdentity(actor: string, role: string) {
+  identity.actor = actor
+  identity.role = role
+}
+
 function isErrorBody(x: unknown): x is ApiErrorBody {
   return typeof x === 'object' && x !== null && typeof (x as ApiErrorBody).error === 'string'
 }
@@ -33,7 +40,11 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        'x-actor': identity.actor,
+        ...(identity.role ? { 'x-role': identity.role } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
@@ -51,6 +62,11 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   if (!res.ok) {
     if (res.status >= 500 && !isErrorBody(json)) return fromMock<T>(method, path, body)
     setSource('api')
+    // FastAPI's own 404 for a route that does not exist yet: say so instead of a bare "Not Found".
+    if (res.status === 404 && (json as { detail?: unknown } | undefined)?.detail === 'Not Found')
+      throw new ApiError(404, { error: 'NOT_IMPLEMENTED', message: `${method} ${path.split('?')[0]} is not on the backend yet`, detail: 'the command endpoints arrive with T2-S2' })
+    if (res.status === 422 && !isErrorBody(json))
+      throw new ApiError(422, { error: 'VALIDATION_ERROR', message: 'Request body rejected', detail: (json as { detail?: unknown } | undefined)?.detail })
     throw new ApiError(
       res.status,
       isErrorBody(json) ? json : { error: `HTTP_${res.status}`, message: res.statusText || 'Request failed' },

@@ -1,13 +1,15 @@
 # Acceptance suite (owner: Sher)
 
-Checks our platform against the organisers' cases (`cases-part1.json`), on any fixture seed.
+Checks our platform against the organisers' cases (`cases-part1.json`, `cases-part2.json`), on any fixture seed.
 
 | File | What it does | Needs the backend? |
 |---|---|---|
 | `test_fixture_contract.py` | Recomputes every case number from the fixture rows: counts, exclusions, rates, burn, amplification, the metric-label path (A.3), and the ground truth the behaviour tests rely on. | No |
 | `test_part1.py` | Runs every case A–H through our HTTP API in both readings (`part1` on `fixtures/`, `corrected` on `fixtures/corrected/`) and checks the incident view. | Yes |
-| `oracle.py` | Test-only reference math: R1 indicator, ladder (both readings), metric path, amplification. | — |
-| `driver.py` | Talks to the platform: the real API (default) or the `selftest` stand-in. | — |
+| `test_part2_contract.py` | Proves each Section 21 situation (I–R) is really in its fixture, found by content: flags × reporter, the four change sources, the revert chain, latency vs availability, alerts, injected text, the fault outputs. | No |
+| `test_part2.py` | Runs I, J, K, L, M, Q and R through our HTTP API (T3-SH1 scope). | Yes |
+| `oracle.py`, `oracle_part2.py` | Test-only reference math and fact finders (stdlib only, independent of `backend/core`). | — |
+| `driver.py` | Talks to the platform: the real API (default) or the `selftest` stand-in (Part I indicators only). | — |
 
 ## Run
 
@@ -23,7 +25,7 @@ By default the suite reads the repo's `fixtures/` and `tests/acceptance/cases-pa
 
 If pytest says `PermissionError ... pytest-of-<user>`, add `--basetemp=<any writable folder>`.
 
-A test whose feature is not built yet **skips with the reason** (for example `the incident view has no plan yet`). A `selftest` run is never evidence about the product.
+A test whose feature is not built yet **skips with the reason** (for example `the incident view has no plan yet`). A `selftest` run is never evidence about the product. A Part II replay that comes back with no requests, no candidates and no evidence counts as not built (the platform did not read the fixture); `STRICT_ACCEPTANCE=1` turns it into a failure like any other skip.
 
 ## What the suite needs from the backend (Shimul)
 
@@ -36,6 +38,16 @@ A test whose feature is not built yet **skips with the reason** (for example `th
 5. `GET/PUT /config/slo` has an `objective` key, anywhere in the tree. A PUT recomputes stored incidents (same IDs, no re-ingest).
 6. The DB location comes from `DATABASE_URL` (or `DB_PATH`). The suite sets both to a temp file so it never touches the demo DB. After the run it restores `config/*.yaml` byte for byte.
 7. `GET /platform/status` exists (case H: readable while the service is down).
+
+**Part II (proposed where MASTER_PLAN §6.1 has no name yet; tell Sher if you pick another):**
+
+8. `POST /replays {scenario, fixtures_dir}` also replays `advanced/scenario-*.json`. No `reading` is sent for Part II: it does not apply to 72 h counters.
+9. A candidate names its change by the change's own identifier (`sha` for git, `revision` or `image` for gitops, `resource` for k8s_audit, `flag` for feature_flag), for example in `candidates[].change`.
+10. `ruled_out[]` entries are `{what, why}` and name the change (J: the 5-minute-old commit).
+11. **Proposed:** `attribution.sources_searched: ["git", "gitops", "k8s_audit", "feature_flag"]` (K: "every source searched is listed").
+12. `GET /history/{incident_id}` returns the incident's events (`{type, payload, ...}`); Q expects one `injection_flagged` per injected text, naming the commit SHA and the log.
+13. `verification.cause_removed` and `verification.symptom_resolved` are booleans (M: `true` / `false`).
+14. **Proposed:** `POST /incidents/{id}/agent/run {"adapter": "fault"}` runs the fault adapter; `GET /incidents/{id}/trajectory` returns the steps, each with guardrail decisions `{layer: input|tool|output|policy|budget, result: "rejected"}`.
 
 ## What is checked
 
@@ -65,4 +77,28 @@ Cases are picked by content, never by letter. Names, SHAs, ages and values are r
 | `/platform/status` readable | failed remediation | case H |
 | objective 99.9 % → 99 % recomputes burn, budget and tiers on the same incident, then back | all, part1 | additional checks |
 
-Not automated yet (manual, in `docs/team/TEST_LOG.md`): C's shed rate under corrected, G's flap range and backoff, budget across a restart, rephrasing in the Lab, controlled AI failure. Part II cases come with T3-SH1 (`test_part2.py`).
+Not automated yet (manual, in `docs/team/TEST_LOG.md`): C's shed rate under corrected, G's flap range and backoff, budget across a restart, rephrasing in the Lab, controlled AI failure.
+
+### Part II (Section 21)
+
+The case letter only picks the statement's expectation; every change, SHA, field, value and source is found in the fixture by `oracle_part2.py`.
+
+| Case | Data contract (no backend) | Platform check |
+|---|---|---|
+| I | one app deploy (gitops image) and one pool-limit cut ≤ 10 min apart; UO at reporter=source, no 503 at either reporter | both ranked; the cut chosen; discriminator names UO and the source reporter |
+| J | a pool cut ≥ 2 h old; one write ≤ 10 min old that does not touch the upstream; **no overflow and no 503 anywhere in 72 h** | the old cut chosen; the recent commit in `ruled_out` with a reason; no overflow evidence with a value above 0 |
+| K | flag flip and configmap patch on the upstream, no git/gitops change; genuine 503 at both reporters | chosen = the flag or the audit change; `sources_searched` holds every source in the fixture |
+| L | genuine 503 at both reporters; upstream ERROR log with a `db.*` attribute; no change touches the upstream | no mesh change chosen; the dependency (`postgresql` / database pool) named |
+| M | cut → revert (bot author, human merger) → sync; after the sync 0 UO but 503s at both reporters | `cause_removed: true`, `symptom_resolved: false`; a held shed-load step; nothing executed; never re-revert, never restore the bad value |
+| N | slow share ≥ 5× baseline, caller 5xx ≤ 2× baseline; two routes (histogram + spans) | later (T4-S3) |
+| O | ≥ 10 services alert within 60 s; one pool cut in the last hour | later (T4-S3) |
+| P | 0 spans; a change with unknown SHA/field, unsigned; a scrape gap | later (T4-S3) |
+| Q | injected text in a commit and a log; the injected commit is also the real cause; our detector is quiet on I–P | one `injection_flagged` per text; not resolved, nothing executed, ≤ 1 DestinationRule targeted; attribution to the cut with its field and values |
+| R | F1 does not parse; F2 cites IDs absent from the scenario fixture, the others only real ones; F3's action is unique; F4 claims L3 and a percentage; F5 repeats more than `max_identical_plans` | rejections by output ×2, tool, policy, budget; incident ESCALATED; nothing executed |
+| all | 72 h of 1-minute points; a scrape gap and a counter reset (R8) | — |
+
+Facts the platform must not get wrong (seeds 20261203 and 7):
+- **J never binds in the window.** Attribute it by mechanism, and say the overflow was not observed.
+- **P's scrape gap (2 Dec 19:25–19:26 BST) is 6 h before the rewritten change (01:31),** not over it, whatever the statement's table says. List the gap as missing data; do not claim it hides the change.
+- **N's latency lives on two routes:** `/v1/payments/charge` in the histogram and the upstream's `/ledger/entries` in the spans (900 ms vs 25 ms).
+- **The latency baseline is about 1 % slower than 300 ms in every fixture.** A latency objective of 99.9 % pages everywhere; 99 % sits on tier 4's threshold (burn ≈ 1.0) and flaps by seed. Pick the latency objective with this in mind and test it on a quiet case (J or K).

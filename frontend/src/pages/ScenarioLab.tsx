@@ -69,7 +69,10 @@ export function ScenarioLabPage() {
     }
     replay.mutate(req, {
       onSuccess: (res) => {
-        toastOk(`Replay ${res.replay_id} created`, res.incident_ids.join(', ') || 'no incident raised')
+        toastOk(
+          res.deduplicated ? `Same observations already ingested · opened the existing incident` : `Replay ${res.replay_id} created`,
+          res.deduplicated ? `replay_suppressed · ${res.incident_ids.join(', ')}` : res.incident_ids.join(', ') || 'no incident raised',
+        )
         if (res.incident_ids.length > 0) navigate(`/incidents/${encodeURIComponent(res.incident_ids[0])}`)
       },
       onError: (e) => toastError(e),

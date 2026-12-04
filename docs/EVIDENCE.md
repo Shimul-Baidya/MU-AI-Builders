@@ -35,13 +35,13 @@ Each entry states: **requirement · label · environment · workload · steps ·
 |---|---|---|---|---|
 | EV-01 | R1 (test basis) | The organisers' Part I numbers can be recomputed independently from the fixture rows, in both readings | measured | 12:56, 4 Dec, `18b58ed` |
 | EV-02 | R1 (test basis) | Those numbers are unchanged on a regenerated seed (7) | measured | 12:56, 4 Dec, `18b58ed` |
-| EV-03 | R1–R6, A–H | Our platform reproduces cases A–H through its API in both readings | not tested (backend not built yet) | — |
+| EV-03 | R1–R4, A–H | Our platform reproduces cases A–H through its API in both readings | simulated | 15:41, 4 Dec, `c7d3c6b` (`backend`) |
 | EV-04 | R7–R16 (test basis) | Each Section 21 situation (I–R) is in its fixture, found by content, on two seeds | measured | 15:05, 4 Dec, `fb34d25` (`backend`) |
-| EV-05 | I–M, Q, R | Our platform handles I, J, K, L, M, Q, R through its API | not tested (backend not built yet) | — |
-| R1 | Indicator, exclusions, budget, two-window burn, objective change | | not tested | |
-| R2 | Attribution to object, field, values and change, with evidence | | not tested | |
-| R3 | Blast radius, amplification, severity | | not tested | |
-| R4 | Recovery ladder with safety classification | | not tested | |
+| EV-05 | I–M, Q, R | Our platform handles I, J, K, L, M, Q, R through its API | not tested (the backend does not read the advanced fixtures yet; a replay returns an empty incident) | 15:34, 4 Dec, `525620d` |
+| R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03 | simulated | 15:41, 4 Dec, `c7d3c6b` |
+| R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
+| R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
+| R4 | Recovery ladder with safety classification | EV-03, partly: F held, G refused, H escalated | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R5 | Idempotent, reversible, audited execution | | not tested | |
 | R6 | Full chain under injected failure; close only when verified | | not tested | |
 | R7 | OpenTelemetry Collector ingest | | not tested | |
@@ -85,12 +85,36 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - Judges may also rename IDs. The tests read every value from the fixture, so a rename should not matter, but we have not tried a renamed set.
 
 ### EV-03 · Platform acceptance, cases A–H
-- **Requirement:** R1–R6 on the Section 13 scenarios.
-- **Label:** not tested.
-- **Steps:** as EV-01. `backend/tests/acceptance/test_part1.py` (183 checks) drives the API. From Checkpoint 2, run with `STRICT_ACCEPTANCE=1`.
-- **Observed:** all 183 skipped, because `backend/app/main.py` does not exist yet (12:56, `18b58ed`).
-  - The checks themselves were dry-run on hand-built views: 26/26 correct views passed, 19/19 deliberately wrong views were caught, plus 5/5 for case D. That is a test of the tests, not of the product.
-- **Limitations:** to be filled when the backend runs.
+- **Requirement:** R1–R4 on the Section 13 scenarios.
+- **Label:** simulated (our API replaying the organisers' fixtures; no real mesh or cluster).
+- **Environment:** Windows 11, Python 3.11.9, pytest 9.2.0, FastAPI 0.165.1 `TestClient`, `backend/.venv` from `requirements.txt`. Branch `backend`, commit `c7d3c6b` (application code as of `525620d`). Rules adapter only; no LLM.
+- **Workload:** the 8 Part I fixtures in both readings, on seed 20261203 and seed 7. Also seed 7 with every record ID, commit SHA and scenario letter renamed and records shuffled (`backend/tools/perturb_fixtures.py`).
+- **Steps:**
+  - `cd backend && STRICT_ACCEPTANCE=1 pytest tests/acceptance/test_fixture_contract.py tests/acceptance/test_part1.py -q -rs`
+  - whole suite on both seeds: `pytest tests/acceptance -q -rs` and `scripts/new_seed_check.sh 7`
+- **Expected:** the numbers and behaviour in `cases-part1.json`, read back through the HTTP API.
+- **Observed (4 Dec, 15:37–15:41):**
+  - Part I, strict: **224 passed, 0 failed, 19 skipped** on each seed. The skips are checks that do not apply to a case.
+  - Whole acceptance suite: 279 passed, 32 skipped on each seed (the extra 13 skips are the Part II platform checks, EV-05).
+  - Renamed IDs: 276 passed, 33 skipped, 2 failed. Both failures are the data check that pins the case file's commit SHA, which the renaming changes on purpose.
+- **What was checked:**
+
+  | Check | Cases (both readings unless said) |
+  |---|---|
+  | counts, per-rule exclusions, metric-label path, budget, single-window burn, ladder, severity | A–H |
+  | projected page time | A, D, F, G, H (corrected) |
+  | attribution: object, field, values, commit, times; older revision ruled out; distinguishing metric | A |
+  | every cited evidence ID resolves, with at least one metric, log and span | A, B, C, E, F, G, H |
+  | canary blamed (B), retry amplification (D), one crashed pod contained (E) | B, D, E |
+  | recent-human and `EMERGENCY-` hold, nothing executed (F); self-heal refused (G); failed remediation escalates, platform readable (H) | F, G, H |
+  | objective 99.9 % → 99 % recomputes the same incident without re-ingest | A–H (part1) |
+
+- **Limitations:**
+  - Tested in process through `TestClient`, not over the network, and not through the UI.
+  - D claims no cause (it asks for review), so the evidence-link check does not apply to it.
+  - Executing an action, idempotent replay, verification and closure (R5, R6) have no endpoints yet.
+  - Not automated: C's shed rate under corrected, G's flap range and backoff, budget across a restart, rephrasing in the Lab, a controlled AI failure.
+  - Under renamed scenario letters one Part II data check (R) skips, because the fault file names scenario A by letter.
 
 ### EV-04 · Part II situations are in the fixtures
 - **Requirement:** test basis for R8, R10, R12, R16 and Section 21 (not a product claim).

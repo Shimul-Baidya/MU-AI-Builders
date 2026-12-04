@@ -23,10 +23,34 @@ export function ownerOf(objectRef: string | undefined, services: Service[] | und
   return services.find((s) => s.name === name)
 }
 
-/** The action awaiting a human decision (first HELD/PROPOSED), else the first action. */
+/** The action the operator acts on next: approved (to execute), then held/proposed, then the last executed. */
 export function nextAction(inc: Incident) {
   const actions = inc.plan?.actions ?? []
-  return actions.find((a) => a.state === 'HELD' || a.state === 'PROPOSED') ?? actions[0]
+  return (
+    actions.find((a) => a.state === 'APPROVED') ??
+    actions.find((a) => (a.state === 'HELD' || a.state === 'PROPOSED') && !a.safety.some((g) => g.result === 'REFUSE')) ??
+    actions.find((a) => a.state === 'EXECUTED') ??
+    actions[0]
+  )
+}
+
+export const isRecovered = (inc: Incident) => inc.verification.cause_removed === true && inc.verification.symptom_resolved === true
+
+/** The single primary action on the incident screen (FRONTEND_DESIGN §2.3: one primary per screen). */
+export type PrimaryStep = { kind: 'approve' | 'execute'; actionId: string } | { kind: 'verify' } | { kind: 'close' } | null
+
+export function primaryStep(inc: Incident): PrimaryStep {
+  if (inc.status === 'RESOLVED') return null
+  if (isRecovered(inc)) return { kind: 'close' }
+  if (inc.status === 'VERIFYING' && inc.verification.symptom_resolved == null) return { kind: 'verify' }
+  const a = nextAction(inc)
+  if (!a) return null
+  if (a.state === 'APPROVED') return { kind: 'execute', actionId: a.id }
+  if ((a.state === 'HELD' || a.state === 'PROPOSED') && !a.safety.some((g) => g.result === 'REFUSE')) {
+    const holds = a.safety.some((g) => g.result === 'HOLD')
+    return { kind: holds ? 'approve' : 'execute', actionId: a.id }
+  }
+  return null
 }
 
 export function tier1(i: IncidentListItem) {

@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 
 interface Snapshot {
   id: string
+  scenario?: string
   title: string
   severity: Incident['severity']
   tier1State: string
@@ -36,6 +37,7 @@ async function snapshot(): Promise<Snapshot[]> {
     const t1 = inc.indicator.ladder.find((t) => t.tier === 1)
     return {
       id: inc.id,
+      scenario: inc.scenario,
       title: inc.title,
       severity: inc.severity,
       tier1State: t1?.state ?? '—',
@@ -64,13 +66,14 @@ function ConfigForm({ stored }: { stored: SloConfig }) {
   const put = usePutSloConfig()
   const qc = useQueryClient()
   const [draft, setDraft] = useState<SloConfig>(() => structuredClone(stored))
-  const [objPct, setObjPct] = useState(() => toPctString(stored.objective))
+  const [objPct, setObjPct] = useState(() => toPctString(stored.defaults?.objective))
   const [diff, setDiff] = useState<{ before: Snapshot[]; after: Snapshot[]; response: unknown } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const objVal = Math.round(Number(objPct) * 1e4) / 1e6
   const objValid = objPct.trim() !== '' && Number.isFinite(objVal) && objVal > 0 && objVal < 1
-  const dirty = JSON.stringify({ ...draft, objective: objValid ? objVal : draft.objective }) !== JSON.stringify(stored)
+  const withObjective = (c: SloConfig, o: number): SloConfig => ({ ...c, defaults: { ...c.defaults, objective: o } })
+  const dirty = JSON.stringify(objValid ? withObjective(draft, objVal) : draft) !== JSON.stringify(stored)
 
   const update = (patch: Partial<SloConfig>) => setDraft((d) => ({ ...d, ...patch }))
 
@@ -79,7 +82,7 @@ function ConfigForm({ stored }: { stored: SloConfig }) {
     setBusy(true)
     try {
       const before = await snapshot()
-      const next = { ...draft, objective: objVal }
+      const next = withObjective(draft, objVal)
       const response = await put.mutateAsync(next)
       await qc.invalidateQueries({ queryKey: qk.incidents })
       const after = await snapshot()
@@ -95,7 +98,7 @@ function ConfigForm({ stored }: { stored: SloConfig }) {
 
   const reset = () => {
     setDraft(structuredClone(stored))
-    setObjPct(toPctString(stored.objective))
+    setObjPct(toPctString(stored.defaults?.objective))
   }
 
   return (
@@ -128,14 +131,14 @@ function ConfigForm({ stored }: { stored: SloConfig }) {
                 allowed error rate {objValid ? `${parseFloat(((1 - objVal) * 100).toFixed(4))}%` : '—'} · burn = error rate / (1 − objective)
               </span>
             </label>
-            {draft.window_days !== undefined && (
+            {draft.defaults?.window_days !== undefined && (
               <label className="block">
                 <Label>Budget window (days)</Label>
                 <Input
                   type="number"
                   min={1}
-                  value={draft.window_days}
-                  onChange={(e) => update({ window_days: Number(e.target.value) })}
+                  value={draft.defaults.window_days}
+                  onChange={(e) => update({ defaults: { ...draft.defaults, window_days: Number(e.target.value) } })}
                   className="w-full font-mono tnum"
                 />
               </label>
@@ -201,9 +204,9 @@ function ConfigForm({ stored }: { stored: SloConfig }) {
               </tr>
             </THead>
             <tbody>
-              {(draft.ladder ?? []).map((t, i) => (
+              {(draft.burn_rate_ladder ?? []).map((t, i) => (
                 <Tr key={i}>
-                  <Td mono>{i + 1}</Td>
+                  <Td mono>{t.tier ?? i + 1}</Td>
                   <Td mono>{t.long}</Td>
                   <Td mono>{t.short}</Td>
                   <Td numeric>
@@ -211,12 +214,12 @@ function ConfigForm({ stored }: { stored: SloConfig }) {
                       type="number"
                       step="0.1"
                       value={t.factor}
-                      aria-label={`Tier ${i + 1} factor`}
+                      aria-label={`Tier ${t.tier ?? i + 1} factor`}
                       className="h-6 w-20 text-right font-mono tnum"
                       onChange={(e) => {
-                        const ladder = [...(draft.ladder ?? [])]
-                        ladder[i] = { ...t, factor: Number(e.target.value) }
-                        update({ ladder })
+                        const burn_rate_ladder = [...(draft.burn_rate_ladder ?? [])]
+                        burn_rate_ladder[i] = { ...t, factor: Number(e.target.value) }
+                        update({ burn_rate_ladder })
                       }}
                     />
                   </Td>
@@ -244,6 +247,7 @@ function RecomputeTable({ before, after }: { before: Snapshot[]; after: Snapshot
         <THead>
           <tr>
             <Th>Incident</Th>
+            {after.some((a) => a.scenario) && <Th>Scenario</Th>}
             <Th>Objective</Th>
             <Th>Tier 1 burn (short / long)</Th>
             <Th>Tier 1 state</Th>
@@ -262,6 +266,7 @@ function RecomputeTable({ before, after }: { before: Snapshot[]; after: Snapshot
                     {a.id}
                   </Link>
                 </Td>
+                {after.some((x) => x.scenario) && <Td mono>{a.scenario ?? '—'}</Td>}
                 <Td mono className="tnum">
                   {b ? fmtObjective(b.objective) : '—'} <ArrowRight className="inline size-3 text-faint" /> {fmtObjective(a.objective)}
                 </Td>
