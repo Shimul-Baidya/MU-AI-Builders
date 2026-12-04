@@ -113,11 +113,34 @@ def attribution(state: IncidentState, body: dict, actor: str, role: str, known_o
         if state.plan is None and state.status == "NEEDS_REVIEW":
             return _fail(409, "NOTHING_TO_CONFIRM", "the platform named no cause; correct it instead",
                          {"current_status": state.status})
-        return Outcome([("attribution_confirmed", base)], {"recorded": "confirmation"})
+        events = [("attribution_confirmed", base)]
+        if state.status == "NEEDS_REVIEW":  # e.g. held for review after the AI disagreed: back into the chain
+            events += _replan(state, actor)
+        return Outcome(events, {"recorded": "confirmation",
+                                "status": next((p["status"] for _, p in reversed(events) if p.get("status")),
+                                               state.status)})
     events = [("attribution_declined", base)]
     if can_move(state.status, "NEEDS_REVIEW"):
         events.append(("review_requested", {"by": actor, "status": _move(state.status, "NEEDS_REVIEW")}))
     return Outcome(events, {"recorded": "decline"})
+
+
+def _replan(state: IncidentState, actor: str) -> list[tuple[str, dict]]:
+    """A human confirmed the rules' cause from NEEDS_REVIEW: walk the same path the pipeline walks."""
+    plan = state.plan
+    events = [("attribution_started", {"by": actor, "status": _move("NEEDS_REVIEW", "ATTRIBUTING")}),
+              ("cause_attributed", {"attributed_by": "rules, confirmed by a human", "actor": actor,
+                                    "status": _move("ATTRIBUTING", "ATTRIBUTED")}),
+              ("plan_proposed", {"plan_id": plan.id, "actions": [a.action for a in plan.actions],
+                                 "status": _move("ATTRIBUTED", "PLANNING")})]
+    first = plan.actions[0]
+    if first.state == "REFUSED" or first.action == "escalate":
+        events.append(("incident_escalated", {"reason": "the plan's first step is a refusal or a hand-over",
+                                              "status": _move("PLANNING", "ESCALATED")}))
+    elif any(a.state == "HELD" for a in plan.actions):
+        events.append(("approval_requested", {"actions": [a.id for a in plan.actions if a.state == "HELD"],
+                                              "status": _move("PLANNING", "AWAITING_APPROVAL")}))
+    return events
 
 
 # ---- approvals --------------------------------------------------------------------------------

@@ -173,16 +173,31 @@ def test_an_invented_evidence_id_is_rejected_and_never_shown(env):
     assert "LOG-ZZ9" in v["agent"]["last_guardrail"] and "guardrail_rejected" in types(api, iid)
 
 
-def test_a_disagreement_requests_review_and_changes_no_decision(env):
+def test_a_cause_disagreement_sets_needs_review_and_changes_no_decision(env):
     api, fake, iid, view = env
     other = next(c["id"] for c in view["candidates"] if c["id"] != view["attribution"]["candidate_id"])
     fake.replies.append(reply_for(view, chosen_candidate_id=other, intent="mistake", intent_words=None))
     ai = api.post(f"/api/incidents/{iid}/explain").json()
     assert ai["review_requested"] is True and {d["field"] for d in ai["disagreements"]} == {"cause", "intent"}
     after = api.get(f"/api/incidents/{iid}").json()
-    assert after["attribution"]["candidate_id"] == view["attribution"]["candidate_id"]
-    assert after["plan"] == view["plan"] and after["status"] == view["status"]
-    assert "ai_disagreement" in types(api, iid)
+    assert after["status"] == "NEEDS_REVIEW"  # MASTER_PLAN §5.3 step 9: show both readings, a human decides
+    assert after["attribution"]["candidate_id"] == view["attribution"]["candidate_id"]  # the rules' cause stands
+    assert after["plan"] == view["plan"]
+    assert {"ai_disagreement", "review_requested"} <= set(types(api, iid))
+
+    # the human confirms the rules' reading: the incident goes back to waiting for approval
+    r = api.post(f"/api/incidents/{iid}/attribution", json={"decision": "confirm", "actor": "owner",
+                                                            "role": "service-owner", "rationale": "rules are right"})
+    assert r.status_code == 200 and r.json()["status"] == view["status"] == "AWAITING_APPROVAL"
+    assert api.get(f"/api/incidents/{iid}").json()["status"] == "AWAITING_APPROVAL"
+
+
+def test_an_intent_disagreement_alone_is_a_note_not_a_block(env):
+    api, fake, iid, view = env
+    fake.replies.append(reply_for(view, intent="mistake", intent_words=None))
+    ai = api.post(f"/api/incidents/{iid}/explain").json()
+    assert [d["field"] for d in ai["disagreements"]] == ["intent"]
+    assert api.get(f"/api/incidents/{iid}").json()["status"] == view["status"]
 
 
 def test_a_config_change_makes_the_stored_answer_stale(env, monkeypatch):
@@ -200,3 +215,59 @@ def test_a_config_change_makes_the_stored_answer_stale(env, monkeypatch):
     monkeypatch.setattr(main.config, "load", load)
     ai = api.get(f"/api/incidents/{iid}").json()["attribution"]["ai"]
     assert "stale" in ai["adapter"] and ai["stale_llm"]["narrative"].startswith("Explained from")
+
+
+# ---- the provider adapter: one retry on the retry model -------------------------------------
+def _client(handler):
+    import httpx
+
+    from adapters.reasoning.llm import LlmClient
+    return LlmClient("https://llm.invalid/v1", "primary", "test-key", timeout=1, fallback_model="retry",
+                     transport=httpx.MockTransport(handler))
+
+
+def _ok(model):
+    import httpx
+    return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}], "usage": {"total_tokens": 3},
+                                     "model": model})
+
+
+@pytest.mark.parametrize("failure", ["timeout", 429, 503])
+def test_a_timeout_or_overload_is_retried_once_on_the_retry_model(failure):
+    import httpx
+    seen = []
+
+    def handler(request):
+        model = json.loads(request.content)["model"]
+        seen.append(model)
+        if model == "primary":
+            if failure == "timeout":
+                raise httpx.ReadTimeout("slow", request=request)
+            return httpx.Response(failure)
+        return _ok(model)
+
+    text, meta = _client(handler).complete([{"role": "user", "content": "hi"}])
+    assert seen == ["primary", "retry"] and meta["model"] == "retry"
+
+
+def test_a_bad_request_is_not_retried_and_both_failures_are_named():
+    import httpx
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content)["model"])
+        return httpx.Response(400)
+
+    with pytest.raises(LlmError, match="primary: HTTP 400"):
+        _client(handler).complete([])
+    assert seen == ["primary"]
+
+
+def test_the_retry_model_comes_from_config(monkeypatch):
+    from adapters.reasoning.llm import LlmClient
+    monkeypatch.setenv("LLM_ENDPOINT", "https://llm.invalid/v1")
+    monkeypatch.setenv("LLM_MODEL", "primary")
+    monkeypatch.setenv("LLM_API_KEY", "k")
+    monkeypatch.delenv("LLM_FALLBACK_MODEL", raising=False)
+    c = LlmClient.from_env({"retry_model": "lite", "timeout_seconds": 8})
+    assert c.fallback_model == "lite" and c.timeout == 8 and c.attempts == 2
