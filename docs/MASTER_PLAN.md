@@ -524,7 +524,7 @@ Each task: **ID · owner · deliverable · done-when.** Tick the boxes as you go
 - [ ] **T3-Z1 Ziad**: Trajectory viewer with replay scrubber; autonomy controls (global + per action), kill switch wired; "Take over" button; plan **Edit** (diff shown, stored as correction); "same action held at L2 → executed at L3 after level change" flow obvious in the UI. Saga timeline component.
 - [ ] **T3-Z2 Ziad**: S5 SLO Lab charts (Recharts: burn per tier over 72 h, gap shading, reset marker, latency SLI, merchant SLI, timeslices toggle, export buttons).
 - [ ] **T3-N1 Nabin**: Bring up the telemetry stack; run `replay_otlp.py I --shift-to-now`; verify Grafana sees traces/logs; backfill counters per `stack/README.md`. Write `docs/team/STACK_RUNBOOK.md` with exact commands.
-- [ ] **T3-SH1 Sher**: `backend/tests/acceptance/test_part2.py` for the Q/R/I/J/K/L/M checks (behavioural asserts on events). Keep TEST_LOG updated.
+- [ ] **T3-SH1 Sher**: `backend/tests/acceptance/test_part2.py` for the Q/R/I/J/K/L/M checks (behavioural asserts on events). Keep TEST_LOG updated. *(15:07: started early on `backend` (`fb34d25`). 55 data checks green on seeds 20261203 and 7; 13 platform checks skip until the endpoints exist. Proposed API fields and fixture facts: `backend/tests/acceptance/README.md`.)*
 
 ### P4 — Part II rest + quality (02:30–05:45)
 - [ ] **T4-S1 Shimul (adapters)**: `adapters/live/{prometheus,loki,tempo}.py` implementing the same ports with real queries; **live swap** by editing `config/adapters.yaml` or the S4 dropdown (`PUT /config/adapters` → DI rebuild) → re-run the same incident. Telemetry failover (14C): primary live Prometheus → backup fixture/collector export path automatically. **Done:** swap demo works.

@@ -26,7 +26,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | Test tools | pytest 9.2.0 (3.11) / 9.0.2 (3.14); ruff 0.17.6 |
 | Backend dependencies | pinned in `backend/uv.lock` and `backend/requirements.txt` |
 | Frontend dependencies | pinned in `frontend/package-lock.json` |
-| Model | *(T0-6: provider and model name, plus the local fallback)* |
+| Model | Google Gemini `gemini-3.5-flash`, fallback `gemini-3.5-flash-lite` (T0-6, verified by Ziad). Offline backup Ollama `qwen2.5:7b-instruct`: crashes on Ziad's Mac (macOS 13), to run on the backend machine — not tested. Rules adapter when the LLM is down. |
 | Fixture source | organisers' repository `LotifurShabbir/pset_final` (fixtures, tools, cases), credited in the README |
 
 ## Results index
@@ -36,6 +36,8 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-01 | R1 (test basis) | The organisers' Part I numbers can be recomputed independently from the fixture rows, in both readings | measured | 12:56, 4 Dec, `18b58ed` |
 | EV-02 | R1 (test basis) | Those numbers are unchanged on a regenerated seed (7) | measured | 12:56, 4 Dec, `18b58ed` |
 | EV-03 | R1–R6, A–H | Our platform reproduces cases A–H through its API in both readings | not tested (backend not built yet) | — |
+| EV-04 | R7–R16 (test basis) | Each Section 21 situation (I–R) is in its fixture, found by content, on two seeds | measured | 15:05, 4 Dec, `fb34d25` (`backend`) |
+| EV-05 | I–M, Q, R | Our platform handles I, J, K, L, M, Q, R through its API | not tested (backend not built yet) | — |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | | not tested | |
 | R2 | Attribution to object, field, values and change, with evidence | | not tested | |
 | R3 | Blast radius, amplification, severity | | not tested | |
@@ -89,3 +91,17 @@ Each entry states: **requirement · label · environment · workload · steps ·
 - **Observed:** all 183 skipped, because `backend/app/main.py` does not exist yet (12:56, `18b58ed`).
   - The checks themselves were dry-run on hand-built views: 26/26 correct views passed, 19/19 deliberately wrong views were caught, plus 5/5 for case D. That is a test of the tests, not of the product.
 - **Limitations:** to be filled when the backend runs.
+
+### EV-04 · Part II situations are in the fixtures
+- **Requirement:** test basis for R8, R10, R12, R16 and Section 21 (not a product claim).
+- **Label:** measured.
+- **Environment:** as EV-01. Branch `backend`, commit `fb34d25`.
+- **Workload:**
+  - the 9 advanced fixtures, each with 20–21 series of 4,320 one-minute points, OTLP spans and logs, and change events from four sources;
+  - plus `fixtures/agentic/llm-faults.json`.
+- **Steps:** `cd backend && pytest tests/acceptance/test_part2_contract.py -q`. For seed 7, set `FIXTURES_DIR` to the regenerated folder (or run `scripts/new_seed_check.sh 7`).
+- **Expected:** for each case, the situation Section 21 describes is found by labels, flags, reporters, change fields, times and text, never by SHA or name.
+- **Observed:** 55 passed on seed 20261203 and 55 on seed 7 (15:05, 4 Dec). With every case pointed at the wrong fixture, 17 checks fail, so the checks distinguish the cases.
+- **Limitations:**
+  - The fact finders (`oracle_part2.py`) are our own code. The organisers hold the calibration ground truth.
+  - Two fixture facts differ from the statement's wording, and both are recorded in the tests' README: J never binds in the window, and P's scrape gap is 6 h before the change.
