@@ -202,6 +202,8 @@ export interface AgentSummary {
 export interface Incident {
   id: string
   title: string
+  /** Scenario the replay came from (API field; absent for live incidents). */
+  scenario?: string
   status: LifecycleStatus
   severity: Severity
   reading: Reading

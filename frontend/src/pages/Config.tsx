@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 
 interface Snapshot {
   id: string
+  scenario?: string
   title: string
   severity: Incident['severity']
   tier1State: string
@@ -36,6 +37,7 @@ async function snapshot(): Promise<Snapshot[]> {
     const t1 = inc.indicator.ladder.find((t) => t.tier === 1)
     return {
       id: inc.id,
+      scenario: inc.scenario,
       title: inc.title,
       severity: inc.severity,
       tier1State: t1?.state ?? '—',
@@ -245,6 +247,7 @@ function RecomputeTable({ before, after }: { before: Snapshot[]; after: Snapshot
         <THead>
           <tr>
             <Th>Incident</Th>
+            {after.some((a) => a.scenario) && <Th>Scenario</Th>}
             <Th>Objective</Th>
             <Th>Tier 1 burn (short / long)</Th>
             <Th>Tier 1 state</Th>
@@ -263,6 +266,7 @@ function RecomputeTable({ before, after }: { before: Snapshot[]; after: Snapshot
                     {a.id}
                   </Link>
                 </Td>
+                {after.some((x) => x.scenario) && <Td mono>{a.scenario ?? '—'}</Td>}
                 <Td mono className="tnum">
                   {b ? fmtObjective(b.objective) : '—'} <ArrowRight className="inline size-3 text-faint" /> {fmtObjective(a.objective)}
                 </Td>
