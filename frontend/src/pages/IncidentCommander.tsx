@@ -1,0 +1,370 @@
+import { CircleHelp } from 'lucide-react'
+import { Link, useParams } from 'react-router'
+import { useIncident, useServices } from '@/api/hooks'
+import { ApiError } from '@/api/client'
+import type { Incident } from '@/api/types'
+import { Page } from '@/components/layout/Page'
+import { AgentNote } from '@/components/ops/AgentNote'
+import { BurnLadderTable } from '@/components/ops/BurnLadderTable'
+import { EvidenceChip, EvidenceProvider } from '@/components/ops/EvidenceDrawer'
+import { ExclusionWaterfall } from '@/components/ops/ExclusionWaterfall'
+import { GuardChain } from '@/components/ops/GuardChain'
+import { HypothesisCard, RuledOutRow } from '@/components/ops/HypothesisCard'
+import { KPI, KPIStrip } from '@/components/ops/KPI'
+import { Panel } from '@/components/ops/Panel'
+import { FieldDiff, ObjectRef, UntrustedText } from '@/components/ops/refs'
+import { EmptyState, ErrorState, Skeleton, SkeletonRows } from '@/components/ops/states'
+import { StatusChip } from '@/components/ops/StatusChip'
+import { LifecycleStatus, ReadingBadge, SevBadge, TierChip } from '@/components/ops/badges'
+import { Button } from '@/components/ui/button'
+import { bstTime, burn, count, pct, pctValue } from '@/lib/format'
+import { chosenCandidate, nextAction, ownerOf } from '@/lib/incident'
+
+export function IncidentCommanderPage() {
+  const { id } = useParams()
+  const q = useIncident(id)
+
+  if (q.isLoading)
+    return (
+      <Page title={<span className="font-mono">{id}</span>}>
+        <Skeleton className="h-20 w-full" />
+        <SkeletonRows rows={8} />
+      </Page>
+    )
+  if (q.error || !q.data)
+    return (
+      <Page title={<span className="font-mono">{id}</span>}>
+        <ErrorState error={q.error ?? new Error('No data')} />
+        {q.error instanceof ApiError && q.error.status === 404 && (
+          <Link to="/incidents" className="type-sm text-muted hover:text-fg">
+            Back to incidents
+          </Link>
+        )}
+      </Page>
+    )
+  return (
+    <EvidenceProvider evidence={q.data.evidence}>
+      <IncidentView inc={q.data} updatedAt={q.dataUpdatedAt} />
+    </EvidenceProvider>
+  )
+}
+
+function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) {
+  const services = useServices()
+  const ind = inc.indicator
+  const t1 = ind.ladder.find((t) => t.tier === 1)
+  const chosen = chosenCandidate(inc)
+  const owner = ownerOf(chosen?.object, services.data)
+  const action = nextAction(inc)
+  const footer = `● live · updated ${bstTime(new Date(updatedAt).toISOString())}`
+
+  return (
+    <div className="p-4 space-y-3 max-w-[1600px]">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="eyebrow">
+            Incident / <span className="text-fg">{inc.id}</span>
+          </div>
+          <h1 className="type-page mt-0.5">{inc.title}</h1>
+          <div className="type-sm text-muted mt-0.5">
+            <span className="font-mono">{ind.service}</span> · measured at <span className="font-mono">{ind.measured_at}</span> · decision
+            time <span className="font-mono">{bstTime(inc.decision_time)}</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <ReadingBadge reading={inc.reading} />
+          <SevBadge severity={inc.severity} />
+          <LifecycleStatus status={inc.status} />
+        </div>
+      </div>
+      <p className="type-sm text-muted">
+        Severity reason: <span className="font-mono text-fg">{inc.severity.reason}</span>
+      </p>
+
+      {/* KPI strip */}
+      <KPIStrip className="grid-cols-6">
+        <KPI label="Edge SLI" value={pct(ind.user_visible.sli)} tone={t1?.state === 'FIRING' ? 'crit' : 'default'} sub={`objective ${pct(ind.objective, 1)}`} />
+        <KPI
+          label={`Burn (${t1?.short ?? 'short'} / ${t1?.long ?? 'long'})`}
+          value={t1 ? `${burn(t1.burn_short)} / ${burn(t1.burn_long)}` : '—'}
+          tone={t1?.state === 'FIRING' ? 'crit' : t1?.state === 'PROJECTED' ? 'warn' : 'default'}
+          sub={t1 ? `threshold ${burn(t1.factor)}` : undefined}
+        />
+        <KPI label="Budget left" value={pctValue(ind.budget.remaining_pct)} sub={`${pctValue(ind.budget.consumed_pct)} consumed`} />
+        <KPI label="User-visible errors" value={<span className="text-[22px]">{count(ind.user_visible.errors)} / {count(ind.user_visible.total)}</span>} sub={pct(ind.user_visible.rate)} />
+        <KPI label="Raw (dashboard) rate" value={pct(ind.raw.rate)} sub={`${count(ind.raw.errors)} / ${count(ind.raw.total)} before exclusions`} />
+        <KPI label="Owner" value={<span className="text-[18px] font-mono">{owner?.owner ?? 'unknown'}</span>} sub={owner ? owner.name : 'no exact service match'} />
+      </KPIStrip>
+
+      <div className="grid grid-cols-12 gap-3 items-start">
+        {/* Left column: the story top-down */}
+        <div className="col-span-8 space-y-3 min-w-0">
+          <RootCausePanel inc={inc} footer={footer} />
+          <InvestigationPanel inc={inc} />
+          <Panel title="Impact (Observe)" actions={<ReadingBadge reading={inc.reading} />} footer={footer}>
+            {!ind.metric_path_agrees && (
+              <div className="mb-3">
+                <StatusChip tone="warn">metric path disagrees</StatusChip>
+                <span className="ml-2 type-sm text-warn">Request rows and metric series give different SLIs. Check the evidence.</span>
+              </div>
+            )}
+            <div className="eyebrow text-[10px] mb-1">Exclusion waterfall</div>
+            <ExclusionWaterfall indicator={ind} />
+            <div className="eyebrow text-[10px] mt-4 mb-1">Burn-rate ladder (long AND short must exceed)</div>
+            <BurnLadderTable indicator={ind} />
+            <div className="eyebrow text-[10px] mt-4 mb-1">Error budget</div>
+            <BudgetBar inc={inc} />
+          </Panel>
+          <BlastPanel inc={inc} />
+        </div>
+
+        {/* Right column: sticky decision */}
+        <div className="col-span-4 space-y-3 sticky top-3">
+          <Panel title="Next decision">
+            {!action ? (
+              <EmptyState>No plan built yet.</EmptyState>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[13px]">{action.action}</span>
+                  <ActionStateChip state={action.state} />
+                </div>
+                <ObjectRef value={action.target} />
+                <div className="flex flex-wrap gap-1 type-sm">
+                  <span className="rounded-sm border border-line px-1.5 text-muted">{action.idempotency}</span>
+                  <span className="rounded-sm border border-line px-1.5 text-muted">{action.reversible.value ? 'reversible' : 'irreversible'}</span>
+                  <span className="rounded-sm border border-line px-1.5 text-muted font-mono">{action.autonomy_required}</span>
+                  <span className="rounded-sm border border-line px-1.5 text-muted">ladder {action.ladder_level}</span>
+                </div>
+                <GuardChain safety={action.safety} compact />
+                {inc.plan && inc.plan.rejected.length > 0 && (
+                  <div className="pt-2 border-t border-line">
+                    <div className="eyebrow text-[10px]">Rejected alternatives</div>
+                    <ul className="mt-1 space-y-0.5 type-sm">
+                      {inc.plan.rejected.map((r) => (
+                        <li key={r.action}>
+                          <span className="font-mono text-crit">{r.action}</span> <span className="text-muted">· {r.why}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </Panel>
+          <Panel title="Single screen">
+            <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 type-sm">
+              <dt className="eyebrow text-[10px] pt-0.5">What is burning</dt>
+              <dd>
+                edge SLI {pct(ind.user_visible.sli)} · {t1 ? <TierChip state={t1.state} /> : '—'}
+              </dd>
+              <dt className="eyebrow text-[10px] pt-0.5">What is broken</dt>
+              <dd className="font-mono text-[12px] break-all">
+                {chosen ? `${chosen.object} · ${chosen.field.split('.').pop()}` : inc.attribution.state}
+              </dd>
+              <dt className="eyebrow text-[10px] pt-0.5">What to do</dt>
+              <dd className="font-mono text-[12px]">{action ? `${action.action} (${action.state})` : '—'}</dd>
+              <dt className="eyebrow text-[10px] pt-0.5">Who owns it</dt>
+              <dd className="font-mono text-[12px]">{owner?.owner ?? 'unknown'}</dd>
+            </dl>
+          </Panel>
+          <Panel title="History">
+            <p className="type-sm text-muted">
+              <span className="tnum text-fg">{inc.history_count}</span> events recorded.{' '}
+              <Link to={`/history/${encodeURIComponent(inc.id)}`} className="text-fg underline-offset-2 hover:underline">
+                View all
+              </Link>
+            </p>
+          </Panel>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ActionStateChip({ state }: { state: string }) {
+  const tone = state === 'HELD' ? 'human' : state === 'REFUSED' ? 'crit' : state === 'EXECUTED' ? 'ok' : 'neutral'
+  return <StatusChip tone={tone}>{state}</StatusChip>
+}
+
+function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
+  const chosen = chosenCandidate(inc)
+  const att = inc.attribution
+  const declined = !chosen || att.state === 'NEEDS_REVIEW' || inc.severity.level === 'UNATTRIBUTED'
+  return (
+    <Panel
+      title="Root cause"
+      footer={footer}
+      actions={declined ? <StatusChip tone="neutral" dashed icon={CircleHelp}>unattributed</StatusChip> : <StatusChip tone="ok">chosen</StatusChip>}
+    >
+      {declined ? (
+        <div className="space-y-2">
+          <p className="text-muted">Evidence does not support a specific cause.</p>
+          {att.missing_evidence && att.missing_evidence.length > 0 && (
+            <div>
+              <div className="eyebrow text-[10px]">Missing evidence</div>
+              <ul className="mt-0.5 list-disc pl-4 type-sm space-y-0.5">
+                {att.missing_evidence.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {att.question && (
+            <p className="type-sm">
+              <span className="eyebrow text-[10px]">Question for the Owner</span>
+              <br />
+              {att.question}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <ObjectRef value={chosen.object} className="text-[13px]" />
+          <FieldDiff field={chosen.field} from={chosen.old} to={chosen.new} />
+          <div className="type-sm text-muted font-mono flex flex-wrap gap-x-3 gap-y-0.5">
+            {chosen.change.sha && <span className="text-fg">{chosen.change.sha}</span>}
+            <span>source: {chosen.change.source}</span>
+            {chosen.change.author && <span>author: {chosen.change.author}</span>}
+            {chosen.change.merged_by && <span>merged by: {chosen.change.merged_by}</span>}
+            {chosen.change.committed_at && <span>committed {bstTime(chosen.change.committed_at)}</span>}
+            {chosen.change.merged_at && <span>merged {bstTime(chosen.change.merged_at)}</span>}
+            {chosen.change.synced_at && <span>synced {bstTime(chosen.change.synced_at)}</span>}
+          </div>
+          <dl className="grid grid-cols-[150px_1fr] gap-y-1 type-sm">
+            <dt className="text-muted">Mechanism</dt>
+            <dd className="font-mono">{chosen.mechanism}</dd>
+            {att.distinguishing_metric && (
+              <>
+                <dt className="text-muted">Distinguishing metric</dt>
+                <dd className="font-mono break-all">{att.distinguishing_metric}</dd>
+              </>
+            )}
+            <dt className="text-muted">Evidence</dt>
+            <dd className="flex flex-wrap gap-1">
+              {chosen.evidence.map((e) => (
+                <EvidenceChip key={e} id={e} />
+              ))}
+            </dd>
+          </dl>
+          {chosen.change.message && <UntrustedText text={chosen.change.message} source={`commit ${chosen.change.sha ?? ''}`} />}
+          {att.ai && (
+            <AgentNote
+              text={att.ai.narrative}
+              adapter={att.ai.adapter}
+              unknowns={att.ai.unknowns}
+              extra={
+                <p className="mt-1 type-sm text-muted">
+                  Intent: <span className="font-mono text-fg">{att.ai.intent}</span>
+                  {att.ai.intent_quote && (
+                    <>
+                      {' '}
+                      · relied on <span className="font-mono text-fg">"{att.ai.intent_quote}"</span>
+                    </>
+                  )}
+                </p>
+              }
+            />
+          )}
+          <div className="flex gap-2 pt-1">
+            <Button size="sm" disabled disabledReason="Attribution review ships with T2-Z1">
+              Confirm
+            </Button>
+            <Button size="sm" variant="ghost" disabled disabledReason="Attribution review ships with T2-Z1">
+              Correct
+            </Button>
+            <Button size="sm" variant="ghost" disabled disabledReason="Attribution review ships with T2-Z1">
+              Decline
+            </Button>
+          </div>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function InvestigationPanel({ inc }: { inc: Incident }) {
+  const chosen = chosenCandidate(inc)
+  const others = inc.candidates.filter((c) => c !== chosen)
+  // ruled_out entries that are not already rendered as a candidate card
+  const extra = inc.ruled_out.filter((r) => !others.some((c) => describes(r.what, c)))
+  const base = chosen ? 1 : 0
+  return (
+    <Panel title={`Investigation · ${inc.candidates.length + extra.length} hypotheses`}>
+      {inc.candidates.length === 0 && extra.length === 0 ? (
+        <EmptyState>No candidate changes found in the lookback window.</EmptyState>
+      ) : (
+        <div>
+          {chosen && <HypothesisCard rank={1} candidate={chosen} />}
+          {others.map((c, i) => (
+            <HypothesisCard
+              key={c.id}
+              rank={base + i + 1}
+              candidate={c}
+              reason={inc.ruled_out.find((r) => describes(r.what, c))?.why ?? failedChecks(c)}
+            />
+          ))}
+          {extra.map((r, i) => (
+            <RuledOutRow key={r.what} rank={base + others.length + i + 1} what={r.what} why={r.why} />
+          ))}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+/** A ruled_out entry refers to a candidate when it names the candidate's commit or evidence id. */
+function describes(what: string, c: Incident['candidates'][number]) {
+  const refs = [c.change.sha, ...c.evidence].filter((x): x is string => !!x)
+  return refs.some((r) => what.includes(r))
+}
+
+function failedChecks(c: Incident['candidates'][number]) {
+  const failed = Object.entries(c.checks)
+    .filter(([, v]) => !v)
+    .map(([k]) => k.replace(/_/g, ' '))
+  return failed.length ? `failed: ${failed.join(', ')}` : undefined
+}
+
+function BudgetBar({ inc }: { inc: Incident }) {
+  const b = inc.indicator.budget
+  const used = Math.min(100, Math.max(0, b.consumed_pct))
+  return (
+    <div>
+      <div className="h-2 w-full rounded-sm bg-raised overflow-hidden" role="meter" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label="Error budget consumed">
+        <div className="h-full bg-accent" style={{ width: `${Math.max(used, 0.5)}%` }} />
+      </div>
+      <p className="mt-1 type-sm text-muted tnum">
+        {count(b.consumed_failures)} of {count(b.allowed_failures)} allowed failures consumed ({pctValue(b.consumed_pct)}) · {pctValue(b.remaining_pct)} remaining
+      </p>
+    </div>
+  )
+}
+
+function BlastPanel({ inc }: { inc: Incident }) {
+  const b = inc.blast
+  const row = (label: string, items: string[]) => (
+    <>
+      <dt className="text-muted">{label}</dt>
+      <dd className="flex flex-wrap gap-1">
+        {items.length ? items.map((x) => <span key={x} className="font-mono text-[12px] rounded-sm border border-line bg-raised px-1.5">{x}</span>) : <span className="text-faint">none</span>}
+      </dd>
+    </>
+  )
+  return (
+    <Panel title="Blast radius">
+      <dl className="grid grid-cols-[150px_1fr] gap-y-1.5 type-sm">
+        {row('Services', b.services)}
+        {row('Routes', b.routes)}
+        {row('Pods', b.pods)}
+        <dt className="text-muted">User-visible rate</dt>
+        <dd className="tnum">{pct(b.user_visible_rate)}</dd>
+        <dt className="text-muted">Internal rate</dt>
+        <dd className="tnum">{pct(b.internal_rate)}</dd>
+        <dt className="text-muted">Amplification</dt>
+        <dd className="tnum">{b.amplification == null ? 'none measured' : burn(b.amplification)}</dd>
+      </dl>
+    </Panel>
+  )
+}

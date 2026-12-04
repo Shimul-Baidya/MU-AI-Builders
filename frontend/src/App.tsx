@@ -1,17 +1,21 @@
 import { Route, Routes } from 'react-router'
 import { AppShell } from './components/layout/AppShell'
+import { ConfigPage } from './pages/Config'
 import { DevComponentsPage } from './pages/DevComponents'
+import { IncidentCommanderPage } from './pages/IncidentCommander'
+import { IncidentsPage } from './pages/Incidents'
+import { OverviewPage } from './pages/Overview'
 import { PlannedPage } from './pages/Planned'
 
 export function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<PlannedPage title="Overview" task="T1-Z1" scope="command center." />} />
-        <Route path="incidents" element={<PlannedPage title="Incidents" task="T1-Z1" scope="incident list." />} />
-        <Route path="incidents/:id" element={<PlannedPage title="Incident" task="T1-Z1" scope="incident commander." />} />
+        <Route index element={<OverviewPage />} />
+        <Route path="incidents" element={<IncidentsPage />} />
+        <Route path="incidents/:id" element={<IncidentCommanderPage />} />
         <Route path="lab" element={<PlannedPage title="Scenario Lab" task="T1-Z2" scope="scenario replay." />} />
-        <Route path="config" element={<PlannedPage title="Configuration" task="T1-Z1" scope="SLO config and recompute." />} />
+        <Route path="config" element={<ConfigPage />} />
         <Route path="services" element={<PlannedPage title="Services" task="T4-Z1" scope="dependency graph with blast radius outline (R3)." />} />
         <Route path="changes" element={<PlannedPage title="Changes" task="T3-Z1" scope="change events from git, gitops, k8s_audit and feature flags (R10)." />} />
         <Route path="agent" element={<PlannedPage title="Agent Activity" task="T3-Z1" scope="agent runs and trajectory replay (R15)." />} />
