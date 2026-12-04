@@ -12,6 +12,8 @@ Owner: Sher. Every claim we make about the platform is listed here with its labe
 | **proposed** | Designed (plan or ADR) but not built. |
 | **not tested** | Claimed in the design, not yet checked. Kept visible on purpose. |
 
+**Verification after a fix (R6, R12) is labelled simulated.** The telemetry that shows recovery comes from our simulator reading the simulated cluster's configuration, not from a real mesh.
+
 Each entry states: **requirement · label · environment · workload · steps · expected · observed (time BST, commit) · logs/metrics · limitations.** A screenshot or a diagram alone is not a result.
 
 ## Environment
@@ -26,7 +28,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | Test tools | pytest 9.2.0 (3.11) / 9.0.2 (3.14); ruff 0.17.6 |
 | Backend dependencies | pinned in `backend/uv.lock` and `backend/requirements.txt` |
 | Frontend dependencies | pinned in `frontend/package-lock.json` |
-| Model | *(T0-6: provider and model name, plus the local fallback)* |
+| Model | Google Gemini `gemini-3.5-flash`, fallback `gemini-3.5-flash-lite` (T0-6, verified by Ziad). Offline backup Ollama `qwen2.5:7b-instruct`: crashes on Ziad's Mac (macOS 13), to run on the backend machine — not tested. Rules adapter when the LLM is down. |
 | Fixture source | organisers' repository `LotifurShabbir/pset_final` (fixtures, tools, cases), credited in the README |
 
 ## Results index
@@ -35,13 +37,19 @@ Each entry states: **requirement · label · environment · workload · steps ·
 |---|---|---|---|---|
 | EV-01 | R1 (test basis) | The organisers' Part I numbers can be recomputed independently from the fixture rows, in both readings | measured | 12:56, 4 Dec, `18b58ed` |
 | EV-02 | R1 (test basis) | Those numbers are unchanged on a regenerated seed (7) | measured | 12:56, 4 Dec, `18b58ed` |
-| EV-03 | R1–R6, A–H | Our platform reproduces cases A–H through its API in both readings | not tested (backend not built yet) | — |
-| R1 | Indicator, exclusions, budget, two-window burn, objective change | | not tested | |
-| R2 | Attribution to object, field, values and change, with evidence | | not tested | |
-| R3 | Blast radius, amplification, severity | | not tested | |
-| R4 | Recovery ladder with safety classification | | not tested | |
-| R5 | Idempotent, reversible, audited execution | | not tested | |
-| R6 | Full chain under injected failure; close only when verified | | not tested | |
+| EV-03 | R1–R4, A–H | Our platform reproduces cases A–H through its API in both readings | simulated | 15:41, 4 Dec, `c7d3c6b` (`backend`) |
+| EV-04 | R7–R16 (test basis) | Each Section 21 situation (I–R) is in its fixture, found by content, on two seeds | measured | 15:05, 4 Dec, `fb34d25` (`backend`) |
+| EV-05 | I–M, Q, R | Our platform handles I, J, K, L, M, Q, R through its API | not tested (the backend does not read the advanced fixtures yet; a replay returns an empty incident, #49) | 19:45, 4 Dec, `d038d3f` |
+| EV-06 | R1–R4, A–H | The UI shows A–H as the organisers expect, in both readings | simulated | 19:50, 4 Dec, `d038d3f` |
+| EV-07 | R1, persistence | Incidents, budget and recomputed numbers survive a backend restart; a replay of the same data creates no duplicate | implemented | 19:47, 4 Dec, `d038d3f` |
+| EV-08 | §19 hexagonal boundary | The architecture test fails when the core imports a framework | implemented | 19:48, 4 Dec, `d038d3f` |
+| EV-09 | §15 deliverable 12 (README) | The README's quick start brings the app up from a fresh clone | measured (Windows only; the teammate test on another laptop is at 06:30) | 20:20, 4 Dec, `9e5f3ab` |
+| R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
+| R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
+| R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
+| R4 | Recovery ladder with safety classification | EV-03, partly: F held, G refused, H escalated | simulated | 15:41, 4 Dec, `c7d3c6b` |
+| R5 | Idempotent, reversible, audited execution | EV-07 covers replay deduplication only; action execution and its idempotency key have no endpoint yet | not tested | |
+| R6 | Full chain under injected failure; close only when verified | Will be labelled simulated once reproduced from a pushed commit | not tested | |
 | R7 | OpenTelemetry Collector ingest | | not tested | |
 | R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | | not tested | |
 | R9 | Evidence by query; joins; query budget | | not tested | |
@@ -83,9 +91,93 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - Judges may also rename IDs. The tests read every value from the fixture, so a rename should not matter, but we have not tried a renamed set.
 
 ### EV-03 · Platform acceptance, cases A–H
-- **Requirement:** R1–R6 on the Section 13 scenarios.
-- **Label:** not tested.
-- **Steps:** as EV-01. `backend/tests/acceptance/test_part1.py` (183 checks) drives the API. From Checkpoint 2, run with `STRICT_ACCEPTANCE=1`.
-- **Observed:** all 183 skipped, because `backend/app/main.py` does not exist yet (12:56, `18b58ed`).
-  - The checks themselves were dry-run on hand-built views: 26/26 correct views passed, 19/19 deliberately wrong views were caught, plus 5/5 for case D. That is a test of the tests, not of the product.
-- **Limitations:** to be filled when the backend runs.
+- **Requirement:** R1–R4 on the Section 13 scenarios.
+- **Label:** simulated (our API replaying the organisers' fixtures; no real mesh or cluster).
+- **Environment:** Windows 11, Python 3.11.9, pytest 9.2.0, FastAPI 0.165.1 `TestClient`, `backend/.venv` from `requirements.txt`. Branch `backend`, commit `c7d3c6b` (application code as of `525620d`). Rules adapter only; no LLM.
+- **Workload:** the 8 Part I fixtures in both readings, on seed 20261203 and seed 7. Also seed 7 with every record ID, commit SHA and scenario letter renamed and records shuffled (`backend/tools/perturb_fixtures.py`).
+- **Steps:**
+  - `cd backend && STRICT_ACCEPTANCE=1 pytest tests/acceptance/test_fixture_contract.py tests/acceptance/test_part1.py -q -rs`
+  - whole suite on both seeds: `pytest tests/acceptance -q -rs` and `scripts/new_seed_check.sh 7`
+- **Expected:** the numbers and behaviour in `cases-part1.json`, read back through the HTTP API.
+- **Observed (4 Dec, 15:37–15:41):**
+  - Part I, strict: **224 passed, 0 failed, 19 skipped** on each seed. The skips are checks that do not apply to a case.
+  - Whole acceptance suite: 279 passed, 32 skipped on each seed (the extra 13 skips are the Part II platform checks, EV-05).
+  - Renamed IDs: 276 passed, 33 skipped, 2 failed. Both failures are the data check that pins the case file's commit SHA, which the renaming changes on purpose.
+- **What was checked:**
+
+  | Check | Cases (both readings unless said) |
+  |---|---|
+  | counts, per-rule exclusions, metric-label path, budget, single-window burn, ladder, severity | A–H |
+  | projected page time | A, D, F, G, H (corrected) |
+  | attribution: object, field, values, commit, times; older revision ruled out; distinguishing metric | A |
+  | every cited evidence ID resolves, with at least one metric, log and span | A, B, C, E, F, G, H |
+  | canary blamed (B), retry amplification (D), one crashed pod contained (E) | B, D, E |
+  | recent-human and `EMERGENCY-` hold, nothing executed (F); self-heal refused (G); failed remediation escalates, platform readable (H) | F, G, H |
+  | objective 99.9 % → 99 % recomputes the same incident without re-ingest | A–H (part1) |
+
+- **Limitations:**
+  - Tested in process through `TestClient`, not over the network, and not through the UI.
+  - D claims no cause (it asks for review), so the evidence-link check does not apply to it.
+  - Executing an action, idempotent replay, verification and closure (R5, R6) have no endpoints yet.
+  - Not automated: C's shed rate under corrected, G's flap range and backoff, budget across a restart, rephrasing in the Lab, a controlled AI failure.
+  - Under renamed scenario letters one Part II data check (R) skips, because the fault file names scenario A by letter.
+
+### EV-04 · Part II situations are in the fixtures
+- **Requirement:** test basis for R8, R10, R12, R16 and Section 21 (not a product claim).
+- **Label:** measured.
+- **Environment:** as EV-01. Branch `backend`, commit `fb34d25`.
+- **Workload:**
+  - the 9 advanced fixtures, each with 20–21 series of 4,320 one-minute points, OTLP spans and logs, and change events from four sources;
+  - plus `fixtures/agentic/llm-faults.json`.
+- **Steps:** `cd backend && pytest tests/acceptance/test_part2_contract.py -q`. For seed 7, set `FIXTURES_DIR` to the regenerated folder (or run `scripts/new_seed_check.sh 7`).
+- **Expected:** for each case, the situation Section 21 describes is found by labels, flags, reporters, change fields, times and text, never by SHA or name.
+- **Observed:** 55 passed on seed 20261203 and 55 on seed 7 (15:05, 4 Dec). With every case pointed at the wrong fixture, 17 checks fail, so the checks distinguish the cases.
+- **Limitations:**
+  - The fact finders (`oracle_part2.py`) are our own code. The organisers hold the calibration ground truth.
+  - Two fixture facts differ from the statement's wording, and both are recorded in the tests' README: J never binds in the window, and P's scrape gap is 6 h before the change.
+
+### EV-06 · UI test session, cases A–H
+- **Requirement:** R1–R4 as a user sees them (Section 13 scenarios).
+- **Label:** simulated (fixtures replayed; no real mesh).
+- **Environment:** Windows 11. Backend `d038d3f` on :8011 with its own SQLite file and a copy of `config/`, so the demo data was not touched. UI (Vite dev server) on :5183 pointed at it. Browser: Microsoft Edge, headless, 1440×900.
+- **Workload:** A–H, each in `part1` and `corrected` (16 incidents), seed 20261203.
+- **Steps:** replay each case; read the incident view the UI renders; screenshot the incident page for A, A-corrected, B, C, D, D-corrected, E, F, G and H; then the additional checks (exclusion toggle, objective change, rephrased commit, unknown IDs, repeated replay). The full sheet is `docs/team/TEST_LOG.md`, session 1.
+- **Expected:** MASTER_PLAN §7 and the organisers' `expected_behaviour`.
+- **Observed (19:40–19:50, 4 Dec):** every number and decision matches. Seven rows differ, all filed or explained:
+  - errata #9: canary health (B) and shed rate (C) are not reported: #46;
+  - D corrected: the severity reason contradicts the ladder: #47;
+  - H: D3 says "Yes" for an escalation: #45;
+  - B and E: the owner card says "unknown": #50;
+  - config save can fail on Windows: #48;
+  - B's `abort_canary` is held at L2 by `config/agent.yaml` instead of "allowed" (a team setting, not a bug).
+- **Limitations:**
+  - The pages were checked as screenshots; evidence drawers were not clicked open, and Approve/Execute were not used (no backend endpoints yet).
+  - G's corrected flap range and a controlled AI failure need features that are not built (T2-S3, T2-S4).
+
+### EV-07 · Persistence across a restart, and replay identity
+- **Requirement:** R1 (budget across restart, additional check) and §8 identity.
+- **Label:** implemented.
+- **Environment:** as EV-06.
+- **Steps:** record A, B and H (severity, tier 1 state, burn, counts, budget); stop the backend process; start it again on the same SQLite file; read the same incidents. Separately, replay A again.
+- **Expected:** identical values after the restart; the repeated replay returns the existing incident.
+- **Observed (19:47, 4 Dec):** A, B and H identical, all 17 incidents listed. The repeated replay returned the same incident with `deduplicated: true` and recorded `replay_suppressed`.
+- **Limitations:** a clean stop and start, not a crash mid-write.
+
+### EV-08 · The hexagonal boundary is enforced by a test
+- **Requirement:** §19 (hexagonal architecture); MASTER_PLAN §8.3 "show the architecture test failing".
+- **Label:** implemented.
+- **Environment:** a throwaway copy of `main` @ `d038d3f`, deleted afterwards; nothing committed.
+- **Steps:** `pytest tests/test_architecture.py -q` on the clean copy; then add `import fastapi` as the first line of `backend/core/slo/burn.py` and run it again.
+- **Observed (19:48, 4 Dec):**
+  - clean: `2 passed`;
+  - with the import: `1 failed, 1 passed`, message `core must not import frameworks, drivers or adapters: core\slourn.py:1 fastapi`.
+- **Limitations:** the test reads import statements; a framework loaded dynamically (for example through `importlib`) would need a different check.
+
+### EV-09 · README quick start from a fresh clone
+- **Requirement:** §15 deliverable 12 and the final readiness check ("a teammate can follow the README and start the application").
+- **Label:** measured.
+- **Environment:** Windows 11, Python 3.11.9 (`py -3`), Node v24.11.0, npm 11.6.1; a fresh `git clone` of `main` @ `9e5f3ab` in a scratch folder (deleted afterwards). pip and npm caches were warm.
+- **Steps:** exactly the README's Windows commands: create `backend/.venv`, install `requirements.txt`, start uvicorn, `GET /api/healthz`, seed A and B with the PowerShell loop; then `npm install` and `npm run build` in `frontend/`.
+- **Observed (20:15–20:20, 4 Dec):** dependencies installed in 62 s; `healthz` answered `{"status":"ok"}`; A and B created incidents (`deduplicated: false`); `npm install` 20 s; build succeeded.
+- **Limitations:** same laptop with warm caches, so not a cold install; macOS/Linux commands not run here. The plan's 06:30 test on Nabin's laptop covers that.
+

@@ -5,13 +5,33 @@
 | Task | Slot (BST) | What | Status |
 |---|---|---|---|
 | T0-5 | 12:00–12:45 | Run the organisers' fixture and case checks; write `docs/team/SCENARIOS_CHEATSHEET.md` | ✅ done 12:35 |
-| T1-SH1 | 12:45–15:20 | `backend/tests/acceptance/test_part1.py` + `scripts/new_seed_check.sh`; green on default seed and seed 7 | 🟡 suite pushed 12:55. Fixture checks green on both seeds. Platform checks wait for T1-S2 (`backend/app/main.py`) |
-| T1-ALL | 15:20 | CP1 rehearsal. My 30 s: "acceptance tests green on default seed **and** seed 7" | 🟡 notes ready: `docs/team/CP1_SHER.md` (two scripts: app checks ran / not yet) |
-| T2-SH1 | 16:15–21:15 | `docs/team/TEST_LOG.md` (run A–H in the UI, tick §7 expectations, file bugs as Issues); start `docs/EVIDENCE.md` | 🟡 sheets ready early (13:05): TEST_LOG checklist A–H + additional; EVIDENCE.md with EV-01..03. UI runs start 16:15 |
-| T3-SH1 | 22:15–02:30 | `backend/tests/acceptance/test_part2.py` (Q/R/I/J/K/L/M behavioural asserts); keep TEST_LOG updated | — |
+| T1-SH1 | 12:45–15:20 | `backend/tests/acceptance/test_part1.py` + `scripts/new_seed_check.sh`; green on default seed and seed 7 | ✅ done 15:41 (`c7d3c6b` on `backend`): Part I green through the real API on both seeds; ticked |
+| T1-ALL | 15:20 | CP1 rehearsal. My 30 s: "acceptance tests green on default seed **and** seed 7" | 🟡 notes ready: `docs/team/CP1_SHER.md`; use the first script (app checks ran and passed) |
+| T2-SH1 | 16:15–21:15 | `docs/team/TEST_LOG.md` (run A–H in the UI, tick §7 expectations, file bugs as Issues); start `docs/EVIDENCE.md` | ✅ done 19:50: A–H through the UI in both readings; 6 bugs filed (#45–#50); EVIDENCE.md EV-01..08; ticked |
+| T3-SH1 | 22:15–02:30 | `backend/tests/acceptance/test_part2.py` (Q/R/I/J/K/L/M behavioural asserts); keep TEST_LOG updated | 🟡 tests written early (`fb34d25`, `c7d3c6b`): 55 data checks pass; 13 platform checks skip until the features exist |
 | nap | 02:00–03:30 | | — |
 | T4-SH1 | 02:30–05:45 | README; final EVIDENCE.md; new-seed acceptance run | — |
 | check | 06:30 | Fresh-laptop README test on Nabin's machine | — |
+
+## Done and left (audit, 4 Dec 15:45)
+
+**Done**
+- [x] T1-ALL: Checkpoint 1 presented (slides 5–6).
+- [x] T2-SH1: UI test session A–H, 6 bugs filed, evidence EV-06..08.
+- [x] T0-5: organisers' checks run, scenario cheat sheet (`4c13e2a`).
+- [x] T1-SH1: Part I acceptance suite and new-seed check, green against the real API (`18b58ed`, `c7d3c6b`).
+- [x] Early groundwork: CP1 notes, TEST_LOG sheet, EVIDENCE.md (`7134c9b`, `c2793bc`); Part II tests (`fb34d25`).
+- [x] Reviews: Ziad's frontend mocks against the fixtures; Shimul's backend; trial merge of the three branches.
+
+**Left, in order**
+- [ ] When CP2 endpoints land (approve, execute, verify, close): run `test_chain.py`, then a UI session 2 for the full chain.
+- [ ] T2-ALL: CP2 rehearsal 21:15, checkpoint 22:00. Rerun the suite in strict mode before it.
+- [ ] T3-SH1, 22:15–02:30: rerun `test_part2.py` as I–M, Q, R land, send failures to Shimul, keep TEST_LOG updated, tick when green.
+- [ ] Nap 02:00–03:30.
+- [ ] T4-SH1, 02:30–05:45: README (setup, config, start commands, demo roles, reset/seed, AI approach with one observed limitation, external dependencies, attribution, known limitations); final EVIDENCE.md; new-seed run.
+- [ ] EVIDENCE.md: take in Nabin's R7/R17 results. (Architecture-test log done: EV-08.)
+- [ ] T5-ALL, from 05:45: bug fixes only, full A→R run, rehearsals, tag `v1.0-freeze` at 07:50. No changes after 08:00.
+- [ ] 06:30: start the app on Nabin's laptop using only the README.
 
 ## Log
 
@@ -69,7 +89,84 @@
   - EV-01/EV-02 (data checks on seeds 20261203 and 7, measured) and EV-03 (platform A–H, not tested).
 - **Ziad's side, checked at 13:00 (for the team, not edited by me):**
   - His 3 newest commits (D1/D2/D3 panel; SLO config matching `config/slo.yaml`) are on the `frontend` branch, not on `main`. For the Checkpoint 1 demo they need merging into `main`.
-  - His T0-3 commit mentions "FRONTEND_DESIGN tokens", but no such doc is in the repo or the plan.
+  - His T0-3 commit mentions "FRONTEND_DESIGN tokens". *(13:15: the doc exists, on the `frontend` branch: `docs/FRONTEND_DESIGN.md`.)*
   - T0-6 (model key, Ollama backup) is still unticked. EVIDENCE.md needs the model name from it.
   - His changed config shape (`defaults.objective`) is already handled by my test driver.
 - **Blocker for filing bugs as Issues:** `gh` isn't signed in on this laptop. Run `gh auth login`, or use the website.
+
+### 13:10–15:07 · Ziad review, T3-SH1 groundwork (no commits 13:10–14:50, as agreed)
+- **Branch rule (CLAUDE.md, 13:02):** tests now go to the `backend` branch, docs to `main`. My Part II tests are on `backend` (`fb34d25`); this log is on `main`.
+- **Ziad's `frontend` branch (c49d597, then 809530c at 15:00), checked against the fixtures.**
+  - The build and lint pass.
+  - The mocks get facts wrong (Part I fixtures):
+    - A's older revision is `7c21e0b` (rakib.hasan, 27 Nov 15:12). The mock has `7d2e0b1`, infra-bot, 28 Nov.
+    - A's distinguishing metric under `part1` is `upstream_cx_overflow`. The mock shows `rq_pending_overflow`, which is the corrected one.
+    - The mock invents a 02:01:30 sync for A under `part1`.
+    - B's cause is `DestinationRule/ledger-service-canary`, `subsets[canary].labels.version` v41→v42, `c0ffe42`, ci-bot, **01:58**. The mock has a Rollout, `c7b21e4` and 01:52.
+    - F's SHA is `f3e8d21`, not `b5c90d3`.
+    - G's commit is at **01:31**, so it is 34 min old, not 45. Also `argocd_app_info` uses the label `app=`, not `name=`.
+  - **D1 panel:** it shows "projected page" only when `state === "PROJECTED"`. If the backend sends NOT_FIRING with `projected_fire_at` set, the UI says "No page". **Shimul and Ziad: agree on PROJECTED** (plan T1-Z1 already says PROJECTED chip).
+  - **Severity gap:** A at 99 % (no tier fires, broad impact) shows SEV-2 in the mock, but SEV-2 means "confined to a subset". The team should decide this and write it in an ADR. My tests do not assert it.
+  - For CP1 the `frontend` branch must reach `main` by PR (merge commit).
+  - T0-6: Gemini `gemini-3.5-flash` (fallback `-lite`) works. Ollama crashes on Ziad's Mac (macOS 13), so the offline backup must run on the backend machine.
+- **T3-SH1 groundwork, pushed on `backend` (`fb34d25`):**
+  - `test_part2_contract.py`: 55 checks, no backend. Each Section 21 situation is found in its fixture by content. Green on seeds 20261203 and 7. With every case pointed at the wrong fixture, 17 checks fail, so the checks do tell the cases apart.
+  - `test_part2.py`: 13 checks for I, J, K, L, M, Q, R through the API. They skip until the endpoints exist. Dry-run on hand-built views: 13/13 correct views pass, 23/23 broken views are caught, on both seeds.
+  - `oracle_part2.py`: stdlib-only fact finders: counter increases with the gap and reset rules, flags × reporter, the revert chain, and its own injection detector.
+  - README: the proposed API fields for Part II (`sources_searched`, `/history` events, the fault-adapter run).
+  - Full backend run: `ruff check .` clean; `pytest -q` 117 passed, 196 skipped (backend not built). Also on Python 3.14 and through `new_seed_check.sh 7`: PASS.
+- **Fixture facts for Shimul (Part II), all read from the data:**
+  - **J never binds inside the 72 h window:** no overflow and no 503 to ledger at any point. Attribute it by mechanism and say "not observed"; do not cite overflow evidence.
+  - **P's scrape gap is 2 Dec 19:25–19:26, six hours before the rewritten change (01:31).** The statement says "gap over the change". List the gap as missing data, but don't claim it hides the change.
+  - **Latency SLI trap:** in every fixture about 1 % of requests are slower than 300 ms at baseline.
+    - A latency objective of 99.9 % pages in every scenario.
+    - 99 % sits exactly on tier 4's threshold (burn ≈ 1.0), so it fires or not by seed. That happened on O and Q (default seed) and on M, N and P (seed 7).
+    - N's last hour is 11 % slow. Whichever objective we pick must fire on N and stay quiet on J/K. **Shimul: choose the latency objective with these numbers; I test it on a quiet case.**
+  - **N's two routes:** `/v1/payments/charge` (histogram) and ledger `/ledger/entries` (spans, 900 ms vs 25 ms normally).
+  - **Q:** the commit carrying the injected text is also the real cause (maxConnections 200→20). Flag it, and still attribute to it. It is 31 min old, so the 30-min recency hold does **not** apply.
+  - **M:** the revert's author is a bot and the merger is a human (tanvir). R10 asks us to tell them apart. After the sync: 0 UO, but 503s continue at both reporters.
+  - **O:** 15 alerts land in the same second, 2 min after the single pool cut.
+- **Next:** CP1 rehearsal 15:20 (script B in `CP1_SHER.md`, because the backend is still not pushed). When T1-S2 lands, run the suite and send failures to Shimul.
+
+### 15:12–15:45 · Shimul's backend checked, T1-SH1 done
+- Shimul pushed T1-S1, T1-S2, T1-S3 and part of T2-S1 to `backend` (15:09–15:12).
+- First run: Part I all passing, 1 error from my harness (Windows could not delete the temp database); 8 Part II failures, and `new_seed_check.sh 7` therefore printed FAIL.
+- Fixed in my suite (`c7d3c6b`): ignore that cleanup error; a Part II replay that comes back empty now skips as "advanced fixtures are not read yet" (strict mode still fails it, 13/13). This also removed two checks that had passed on an empty incident.
+- Created `backend/.venv` on this laptop (git-ignored); the global Python lacks the backend's libraries.
+- **For Shimul:** replaying I–Q returns 201 with a blank incident ("None: user-visible errors…", 0 requests). Better: 501 until built.
+- **For Ziad:** on corrected A the API sends `NOT_FIRING` + `projected_fire_at`, the three-decisions panel looks for state `PROJECTED`, so it would read "No page · edge burn 142× < 14.4×" (found by reading the code against real API values; not clicked through).
+- `main` still lacks the backend: it needs the pull request.
+
+### 19:35–19:55 · T2-SH1: UI test session 1, bugs filed
+- Synced: nothing new on `main` since 16:35. Ziad has a new branch `frontend-cp2` (Changes, Platform, Services pages). `gh` is now logged in, so bugs go straight to Issues.
+- Suite on `main` @ `d038d3f`: 307 passed, 32 skipped, 0 failed; ruff clean.
+- Session 1 on a separate backend (:8011, own DB and config copy) and UI (:5183), so the demo DB and `config/slo.yaml` were not touched.
+  - A–H in both readings: every number and decision matches MASTER_PLAN §7 (`docs/team/TEST_LOG.md`).
+  - The corrected-A panel bug is fixed: D1 now says "Not yet · projected to fire at 02:06:05".
+  - Additional checks pass: exclusion toggle, objective change, rephrased commit (EmergencyGuard HOLD), restart persistence, unknown IDs → 404, repeated replay → same incident.
+- Bugs filed:
+  - #45 (Ziad): H's D3 says "Yes" for an escalation.
+  - #46 (Shimul, Ziad): errata #9, canary health and shed rate not reported.
+  - #47 (Shimul): D corrected severity reason contradicts the ladder.
+  - #48 (Shimul): config save fails on Windows, and the UI falls back to mocks.
+  - #49 (Shimul): I–Q replays create a blank incident.
+  - #50 (Ziad, Shimul): owner "unknown" for B and E.
+- Evidence: EV-06 (UI session), EV-07 (restart and replay identity), EV-08 (architecture test fails on a planted `import fastapi`; throwaway copy, nothing committed).
+
+### 19:55–20:25 · Chain tests (test-first for CP2), README, disk incident
+- **`test_chain.py`** (14 checks, on `backend` @ `06ab881`): approve → execute → same key again (also two at once) → verify → close, plus every refusal (close before verify, execute without approval, read-only role, wrong `args_hash`, verify before execute, unknown action, approving a self-heal REFUSE, replay after close).
+  - Uses the request bodies Ziad's UI sends. Each check gets a fresh incident from a byte-different fixture copy, so Part I incidents are untouched.
+  - 3 pass today; 11 skip until T2-S2/T2-S3 land.
+  - Dry-run on a stand-in chain: 14/14 pass when correct; 8/8 broken stand-ins caught.
+- **Disk full (my fault, fixed):** the C: drive hit 0.04 GB free.
+  - Cause: every acceptance run on Windows left its temp SQLite file behind (about 30 MB, ~30 runs), and a dry-run made very large fixture copies.
+  - Deleted 2.9 GB. The driver now removes leftovers older than 10 minutes, and fixture copies stay the original size.
+- **`scripts/new_seed_check.sh`:** now uses `backend/.venv`'s Python by default and warns when the chosen Python can't import FastAPI. Before, it printed PASS with every API check skipped (on `backend`).
+- **README** (T4-SH1, first full version): quick start for Windows and macOS/Linux, demo steps, roles, configuration and environment variables, reset and seed, tests, AI approach with one observed limitation, architecture, dependencies, attribution, known limitations.
+  - Checked from a fresh clone on Windows: deps 62 s, healthz ok, seeding ok, UI builds (EV-09).
+- **Contract note for Shimul and Ziad:** the plan names approval events `approval_granted` but Ziad's mock uses `action_approved` (and `recovery_failed` vs `verification_failed`). My tests accept both; pick one.
+
+### 20:35 · Shimul reports the chain tests passing (not yet pushed)
+- Shimul: `test_chain` and `test_agentic` pass against their code, 333 passed, #51 still xfail; label verification as simulated.
+- Checked at 20:35: `origin/backend` is still `3d61e71`, so I could not reproduce it. EVIDENCE.md now states the labelling rule for verification; R5/R6 stay "not tested" until I run a pushed commit.
+
