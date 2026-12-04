@@ -1,0 +1,57 @@
+# CHA-BAGAN OPS AI: SLO, exclusion, ladder and safety configuration.
+# Based on the organisers' starter/config/slo.example.yaml (LotifurShabbir/pset_final).
+# R1: these values live here, not in code. Changing the objective must recompute
+# indicator, budget, burn rate and tiers from stored data, without re-ingest.
+
+# Part I as written, or the Section 17 corrected reading (fixtures/corrected/).
+# Shown in the UI and README. See MASTER_PLAN §5.1 for how each reading treats
+# the missing long window of a 5-minute fixture.
+reading: part1                # part1 | corrected
+
+# Applied to every service on the edge request path unless overridden below.
+# The service directory and edge-path membership come from the environment
+# (fixture context / service directory), never from this file.
+defaults:
+  objective: 0.999            # 99.9%
+  window_days: 30
+  budgeting_method: occurrences   # occurrences | timeslices (R8)
+  measured_at: gateway-edge
+
+services: {}                  # per-service overrides, e.g.  payments-api: { objective: 0.999 }
+
+exclusions:                   # R1: show what each rule removed, and the indicator without it
+  - id: canary-route
+    enabled: true
+    match: { is_canary: true }
+  - id: mesh-local-rate-limit
+    enabled: true
+    match: { mesh_rejected: true }
+  - id: retried-attempt
+    enabled: true
+    match: { attempt_number_gt: 1 }
+
+burn_rate_ladder:             # Section 5, R1 (fixed tiers). Long AND short window must both burn.
+  - { tier: 1, long: 1h,  short: 5m,  factor: 14.4, action: page }
+  - { tier: 2, long: 6h,  short: 30m, factor: 6,    action: page }
+  - { tier: 3, long: 1d,  short: 2h,  factor: 3,    action: page }   # Part I treats all four as paging
+  - { tier: 4, long: 3d,  short: 6h,  factor: 1,    action: page }
+
+safety:
+  human_change_hold_minutes: 30
+  emergency_pattern: "^EMERGENCY-"   # used when the environment declares none
+  # Controller ownership (GitOps self-heal, sync windows, intervals) is OBSERVED from the
+  # environment (fixture context.controllers / remediation adapter live state), not declared
+  # here: a static entry would make the safety chain refuse in scenarios with no controller.
+
+verification:                 # R6 / R12
+  hold_minutes: 5             # SLI must stay >= objective for the whole hold period
+  max_remediation_attempts: 1 # a second failed remediation escalates; never loops
+
+counters:                     # R8: 72 h of 1-minute counters
+  lookback_hours: 72
+  min_requests: 100           # low-traffic guard: below this, do not page
+  latency_threshold_ms: 300   # latency SLI: good = bucket le=300
+
+timezone:
+  store: UTC
+  display: "+06:00"           # Bangladesh Standard Time
