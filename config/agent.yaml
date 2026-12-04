@@ -25,6 +25,7 @@ autonomy:                   # L0 observe · L1 suggest · L2 act with approval �
     roll_back: L2
     quarantine: L2
     shed_load: L2
+    abort_canary: L2
   kill_switch: false        # true drops every incident to L0
 
 tools:                      # allowlist; anything else is refused by the tool guardrail

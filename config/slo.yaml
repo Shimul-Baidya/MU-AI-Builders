@@ -23,12 +23,19 @@ exclusions:                   # R1: show what each rule removed, and the indicat
   - id: canary-route
     enabled: true
     match: { is_canary: true }
+    metric_match: { rollout: canary }     # the same rule on the metric path (Appendix A.3)
   - id: mesh-local-rate-limit
     enabled: true
     match: { mesh_rejected: true }
+    metric_match: { status: "429" }
   - id: retried-attempt
     enabled: true
     match: { attempt_number_gt: 1 }
+
+metric_path:                  # second, independent SLI path: the edge's own counters
+  total: http_requests_total
+  errors: http_requests_errors_total
+  edge_label: source          # label that names the measuring service (defaults.measured_at)
 
 burn_rate_ladder:             # Section 5, R1 (fixed tiers). Long AND short window must both burn.
   - { tier: 1, long: 1h,  short: 5m,  factor: 14.4, action: page }
@@ -39,9 +46,18 @@ burn_rate_ladder:             # Section 5, R1 (fixed tiers). Long AND short wind
 safety:
   human_change_hold_minutes: 30
   emergency_pattern: "^EMERGENCY-"   # used when the environment declares none
+  non_human_author_patterns:         # authors matching these are automation, not humans
+    - "(^|[-_.])bot([-_.@]|$)"
+    - "^ci[-_.]"
+    - "^system:"
+    - "serviceaccount"
+    - "^cha-bagan-ops"
   # Controller ownership (GitOps self-heal, sync windows, intervals) is OBSERVED from the
   # environment (fixture context.controllers / remediation adapter live state), not declared
   # here: a static entry would make the safety chain refuse in scenarios with no controller.
+
+severity:
+  projected_page_horizon_minutes: 15   # SEV-1 also when a tier is projected to page this soon
 
 verification:                 # R6 / R12
   hold_minutes: 5             # SLI must stay >= objective for the whole hold period
