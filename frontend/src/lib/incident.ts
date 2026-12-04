@@ -32,6 +32,9 @@ export const noSafeFixReason = (inc: Incident) => inc.plan?.rejected?.[0]?.why
 
 export function nextAction(inc: Incident) {
   const actions = inc.plan?.actions ?? []
+  // Once a step has run, that step is the story (verify / close next), not the untouched alternatives.
+  const ran = actions.find((a) => a.state === 'EXECUTED')
+  if (ran && ['EXECUTING', 'VERIFYING', 'RESOLVED', 'CLOSED'].includes(inc.status)) return ran
   return (
     actions.find((a) => a.state === 'APPROVED') ??
     actions.find((a) => PENDING.has(a.state) && !a.safety.some((g) => g.result === 'REFUSE')) ??
