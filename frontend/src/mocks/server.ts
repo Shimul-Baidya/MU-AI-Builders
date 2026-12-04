@@ -84,6 +84,8 @@ interface Persisted {
   history: Record<string, HistoryEvent[]>
   idem: Record<string, IdemRecord>
   attempts: Record<string, number>
+  autonomy?: string
+  killSwitch?: boolean
 }
 function load(): Persisted | null {
   try {
@@ -104,8 +106,8 @@ const state = {
   history: (persisted?.history ?? {}) as Record<string, HistoryEvent[]>,
   idem: (persisted?.idem ?? {}) as Record<string, IdemRecord>,
   attempts: (persisted?.attempts ?? {}) as Record<string, number>,
-  autonomy: 'L1',
-  killSwitch: false,
+  autonomy: persisted?.autonomy ?? 'L1',
+  killSwitch: persisted?.killSwitch ?? false,
 }
 
 function save() {
@@ -120,6 +122,8 @@ function save() {
         history: state.history,
         idem: state.idem,
         attempts: state.attempts,
+        autonomy: state.autonomy,
+        killSwitch: state.killSwitch,
       } satisfies Persisted),
     )
   } catch {
@@ -293,6 +297,7 @@ function recompute(stored: Incident): Incident {
     remaining_pct: 100 - (uv.errors / allowed) * 100,
   }
   inc.reading = reading
+  applyAutonomy(inc)
 
   const firing = ladder.find((t) => t.state === 'FIRING')
   if (inc.severity.level !== 'UNATTRIBUTED') {
@@ -309,6 +314,47 @@ function recompute(stored: Incident): Incident {
     }
   }
   return inc
+}
+
+
+// ---- autonomy (L0 observe · L1 suggest · L2 act with approval · L3 act within guardrails) -----
+const RANK: Record<string, number> = { L0: 0, L1: 1, L2: 2, L3: 3 }
+const effectiveLevel = (inc: Incident) => (state.killSwitch || inc.agent.takeover ? 'L0' : state.autonomy)
+
+/** AutonomyGuard and ApprovalGuard follow the effective level; every other guard is untouched. */
+function applyAutonomy(inc: Incident) {
+  const eff = effectiveLevel(inc)
+  inc.agent = { ...inc.agent, autonomy: eff, kill_switch: state.killSwitch }
+  for (const a of inc.plan?.actions ?? []) {
+    if (!['HELD', 'PROPOSED', 'READY'].includes(a.state)) continue
+    const need = String(a.autonomy_required)
+    const enough = (RANK[eff] ?? 0) >= (RANK[need] ?? 9)
+    a.safety = a.safety.map((g) => {
+      if (g.guard === 'AutonomyGuard') return { ...g, result: enough ? 'PASS' : 'HOLD', reason: `${need} required, ${eff} effective` }
+      if (g.guard === 'ApprovalGuard' && g.result === 'HOLD' && eff === 'L3' && enough)
+        return { ...g, result: 'PASS', reason: 'L3: the agent may act within guardrails without approval' }
+      return g
+    })
+  }
+}
+
+/**
+ * The agent's pass after an autonomy change: at L3, an action whose every guard now passes is executed
+ * by the agent (same command path, idempotency key included). Anything still held stays held.
+ */
+function agentPass(reason: string) {
+  for (const stored of state.incidents.values()) {
+    if (!['AWAITING_APPROVAL', 'PLANNING'].includes(stored.status) || !stored.plan) continue
+    const view = structuredClone(stored)
+    applyAutonomy(view)
+    const ready = view.plan!.actions.find((a) => ['HELD', 'PROPOSED', 'READY'].includes(a.state) && a.safety.every((g) => g.result === 'PASS'))
+    if (!ready) continue
+    const target = stored.plan.actions.find((a) => a.id === ready.id)!
+    target.state = 'APPROVED'
+    target.safety = ready.safety
+    append(stored.id, { ts: nowIso(), type: 'agent_step', actor: 'sardar', role: 'agent', reason: `${reason}: ${target.action} passes every guard at ${effectiveLevel(stored)}; executing` })
+    execute(stored, { plan_id: stored.plan.id, action_id: target.id, idempotency_key: `${stored.id}:${stored.plan.id}:${target.id}:agent`, actor: 'sardar' })
+  }
 }
 
 const fmtBurn = (v: number | null) => (v == null ? '—' : `${Number(v.toFixed(1))}x`)
@@ -754,11 +800,25 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
   }
 
   if (method === 'POST' && path === '/autonomy') {
-    state.autonomy = (body as { level: string }).level
+    const level = (body as { level?: string })?.level
+    if (!level || !(level in RANK)) return err(422, 'VALIDATION_ERROR', 'level must be one of L0, L1, L2, L3', { level })
+    const before = state.autonomy
+    state.autonomy = level
+    for (const inc of state.incidents.values())
+      if (!['RESOLVED', 'CLOSED'].includes(inc.status)) append(inc.id, { ts: nowIso(), type: 'autonomy_changed', actor: 'operator', before, after: level })
+    try {
+      agentPass(`autonomy ${before} → ${level}`)
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e
+    }
+    save()
     return ok({ level: state.autonomy })
   }
   if (method === 'POST' && path === '/kill-switch') {
     state.killSwitch = (body as { on: boolean }).on
+    for (const inc of state.incidents.values())
+      if (!['RESOLVED', 'CLOSED'].includes(inc.status)) append(inc.id, { ts: nowIso(), type: 'kill_switch', actor: 'operator', after: state.killSwitch ? 'on (L0)' : 'off' })
+    save()
     return ok({ on: state.killSwitch })
   }
   if (method === 'POST' && path === '/admin/reset') {

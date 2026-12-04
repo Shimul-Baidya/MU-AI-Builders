@@ -149,14 +149,19 @@ export function useReplay() {
   })
 }
 
+/** An autonomy or kill-switch change can hold or release actions on every open incident. */
+function refreshAfterAutonomy(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of [['config', 'agent'], ['incidents'], ['history'], ['trajectory']]) qc.invalidateQueries({ queryKey: key })
+}
+
 export function useAutonomy() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: (level: string) => api.post('/autonomy', { level }), onSuccess: () => qc.invalidateQueries({ queryKey: ['config', 'agent'] }) })
+  return useMutation({ mutationFn: (level: string) => api.post('/autonomy', { level }), onSuccess: () => refreshAfterAutonomy(qc) })
 }
 
 export function useKillSwitch() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }), onSuccess: () => qc.invalidateQueries({ queryKey: ['config', 'agent'] }) })
+  return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }), onSuccess: () => refreshAfterAutonomy(qc) })
 }
 
 /** The pipeline's own identities. Events by them are machine events, whatever role they carry. */

@@ -20,6 +20,7 @@ import { ActionControls, ActionStateChip } from '@/components/incident/ActionCon
 import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
 import { PlanPanel } from '@/components/incident/PlanPanel'
 import { TakeoverButton } from '@/components/incident/Takeover'
+import { AutonomyLine } from '@/components/incident/AutonomyLine'
 import { TrajectoryPanel } from '@/components/incident/Trajectory'
 import { CloseIncidentButton, VerificationPanel } from '@/components/incident/Verification'
 import { BlastGraph, type BlastNode } from '@/components/ops/BlastGraph'
@@ -164,6 +165,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
                   <span className="rounded-sm border border-line px-1.5 text-muted">ladder {action.ladder_level}</span>
                 </div>
                 <GuardChain safety={action.safety} compact />
+                <AutonomyLine inc={inc} action={action} />
                 <ActionControls inc={inc} action={action} primary={primary} />
                 <a href="#plan" className="block type-sm text-muted hover:text-fg">
                   All {inc.plan?.actions.length ?? 0} plan steps ↓
