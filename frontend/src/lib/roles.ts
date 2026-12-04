@@ -22,4 +22,6 @@ export const canApprove = (role: RoleId) => gate(role, APPROVERS)
 export const canReviewAttribution = (role: RoleId) => gate(role, ATTRIBUTION_REVIEWERS)
 /** Execute, verify, close: any human operator; Eng manager is read-only. */
 export const canOperate = (role: RoleId) => gate(role, OPERATORS)
+/** Close: SRE on-call or Platform engineer (the backend answers 403 FORBIDDEN_ROLE for anyone else). */
+export const canClose = (role: RoleId) => gate(role, APPROVERS)
 export const isReadOnly = (role: RoleId) => role === 'manager'

@@ -1,7 +1,8 @@
 import { Power } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { useAutonomy, useKillSwitch, useSloConfig } from '@/api/hooks'
+import { useAgentConfig, useAutonomy, useKillSwitch, useReadiness, useReasoningFallback, useSloConfig } from '@/api/hooks'
+import { isReadOnly } from '@/lib/roles'
 import { useDataSource } from '@/api/connection'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
@@ -73,6 +74,27 @@ function HealthDot() {
   )
 }
 
+function StatusBadges() {
+  const ready = useReadiness()
+  const { fallback, configured, active, breaker } = useReasoningFallback()
+  const { role } = useOps()
+  const notReady = ready.data && ready.data.status !== 'ready'
+  const badge = (cls: string, text: string, title: string) => (
+    <span className={cn('inline-flex h-6 items-center rounded-sm border px-1.5 font-mono text-[11px] font-semibold', cls)} title={title}>
+      {text}
+    </span>
+  )
+  return (
+    <>
+      {notReady && badge('border-crit text-crit', 'DEGRADED', `GET /readyz: ${JSON.stringify(ready.data)}`)}
+      {fallback && badge('border-warn text-warn', 'LLM FALLBACK · RULES', `reasoning configured ${configured}, active ${active}${breaker ? `, breaker ${breaker}` : ''}`)}
+      {breaker === 'open' && badge('border-warn text-warn', 'LLM BREAKER OPEN', 'Too many model failures: the rules adapter answers until the breaker half-opens')}
+      {breaker === 'half_open' && badge('border-line-strong text-muted', 'LLM BREAKER HALF-OPEN', 'Trying the model again with one call')}
+      {isReadOnly(role) && badge('border-line-strong text-muted', 'READ-ONLY', 'Eng manager: view only')}
+    </>
+  )
+}
+
 function KillSwitch() {
   const { killSwitch, setKillSwitch } = useOps()
   const [confirming, setConfirming] = useState(false)
@@ -111,7 +133,22 @@ function KillSwitch() {
   )
 }
 
+/** Autonomy and kill switch live on the server (config/agent.yaml): show the server's values, not a local default. */
+function useServerAutonomy() {
+  const agent = useAgentConfig()
+  const { setAutonomy, setKillSwitch } = useOps()
+  const level = agent.data?.autonomy?.default
+  const kill = agent.data?.autonomy?.kill_switch
+  useEffect(() => {
+    if (level) setAutonomy(level)
+  }, [level, setAutonomy])
+  useEffect(() => {
+    if (typeof kill === 'boolean') setKillSwitch(kill)
+  }, [kill, setKillSwitch])
+}
+
 export function TopBar() {
+  useServerAutonomy()
   const { role, setRole, autonomy, setAutonomy, killSwitch } = useOps()
   const { source } = useDataSource()
   const cfg = useSloConfig()
@@ -121,6 +158,7 @@ export function TopBar() {
     <header className="h-11 shrink-0 bg-sidebar border-b border-line px-3 flex items-center gap-3">
       <Breadcrumb />
       <div className="ml-auto flex items-center gap-3">
+        <StatusBadges />
         <span className="inline-flex h-6 items-center gap-1 rounded-sm border border-line px-1.5 font-mono text-[11px] text-muted">
           {source === 'mock' ? 'mock' : 'fixtures'}
           {reading && <span className="text-faint">· reading: {reading}</span>}

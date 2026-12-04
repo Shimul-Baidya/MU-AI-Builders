@@ -11,7 +11,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { Label, Textarea } from '@/components/ui/input'
 import { count, pctValue } from '@/lib/format'
 import { isRecovered, type PrimaryStep } from '@/lib/incident'
-import { canOperate } from '@/lib/roles'
+import { canClose, canOperate } from '@/lib/roles'
 import { useOps } from '@/state/ops'
 
 export function useHoldMinutes() {
@@ -67,7 +67,7 @@ export function VerificationPanel({ inc, primary }: { inc: Incident; primary: Pr
 /** Close incident: disabled with the reason until verification is recorded. The dialog shows budget consumed. */
 export function CloseIncidentButton({ inc, primary }: { inc: Incident; primary: PrimaryStep }) {
   const { role, actor, roleLabel, apiRole } = useOps()
-  const gate = canOperate(role)
+  const gate = canClose(role)
   const close = useClose(inc.id)
   const [open, setOpen] = useState(false)
   const [rationale, setRationale] = useState('')

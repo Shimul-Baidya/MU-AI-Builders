@@ -18,6 +18,9 @@ import type {
   ReplayRequest,
   Service,
   SloConfig,
+  PlanEditRequest,
+  TakeoverRequest,
+  TrajectoryStep,
 } from '@/api/types'
 import { argsHash } from '@/lib/hash'
 import { mockIncidents } from './incidents'
@@ -81,6 +84,8 @@ interface Persisted {
   history: Record<string, HistoryEvent[]>
   idem: Record<string, IdemRecord>
   attempts: Record<string, number>
+  autonomy?: string
+  killSwitch?: boolean
 }
 function load(): Persisted | null {
   try {
@@ -101,8 +106,8 @@ const state = {
   history: (persisted?.history ?? {}) as Record<string, HistoryEvent[]>,
   idem: (persisted?.idem ?? {}) as Record<string, IdemRecord>,
   attempts: (persisted?.attempts ?? {}) as Record<string, number>,
-  autonomy: 'L1',
-  killSwitch: false,
+  autonomy: persisted?.autonomy ?? 'L1',
+  killSwitch: persisted?.killSwitch ?? false,
 }
 
 function save() {
@@ -117,6 +122,8 @@ function save() {
         history: state.history,
         idem: state.idem,
         attempts: state.attempts,
+        autonomy: state.autonomy,
+        killSwitch: state.killSwitch,
       } satisfies Persisted),
     )
   } catch {
@@ -142,7 +149,7 @@ function seedHistory(inc: Incident) {
   const t = inc.decision_time
   const chosen = inc.candidates.find((c) => c.verdict === 'chosen')
   append(inc.id, { ts: t, type: 'incident_detected', actor: 'sardar', role: 'agent', reason: inc.title })
-  append(inc.id, { ts: at(t, 1), type: 'severity_assigned', actor: 'sardar', role: 'agent', reason: inc.severity.reason, after: inc.severity.level })
+  append(inc.id, { ts: at(t, 1), type: 'severity_changed', actor: 'sardar', role: 'agent', reason: inc.severity.reason, after: inc.severity.level })
   if (chosen)
     append(inc.id, {
       ts: at(t, 3),
@@ -154,7 +161,7 @@ function seedHistory(inc: Incident) {
     })
   for (const r of inc.ruled_out) append(inc.id, { ts: at(t, 3), type: 'hypothesis_ruled_out', actor: 'sardar', role: 'agent', reason: `${r.what}: ${r.why}` })
   if (inc.plan) {
-    append(inc.id, { ts: at(t, 5), type: 'plan_built', actor: 'sardar', role: 'agent', reason: `${inc.plan.id}: ${inc.plan.actions.map((a) => a.action).join(', ')}` })
+    append(inc.id, { ts: at(t, 5), type: 'plan_proposed', actor: 'sardar', role: 'agent', reason: `${inc.plan.id}: ${inc.plan.actions.map((a) => a.action).join(', ')}` })
     for (const a of inc.plan.actions) {
       const stop = a.safety.find((g) => g.result === 'REFUSE') ?? a.safety.find((g) => g.result === 'HOLD')
       if (a.state === 'REFUSED') append(inc.id, { ts: at(t, 6), type: 'action_refused', actor: stop?.guard, role: 'guard', reason: `${a.action}: ${stop?.reason}` })
@@ -163,7 +170,7 @@ function seedHistory(inc: Incident) {
     }
   }
   for (const s of inc.saga.filter((x) => x.ts)) append(inc.id, { ts: s.ts!, type: `saga_${s.step.replace(/\W+/g, '_')}`, actor: 'sardar', role: 'agent', reason: s.state })
-  if (inc.status === 'ESCALATED') append(inc.id, { ts: at(t, 8), type: 'escalated', actor: 'sardar', role: 'agent', reason: inc.severity.reason })
+  if (inc.status === 'ESCALATED') append(inc.id, { ts: at(t, 8), type: 'incident_escalated', actor: 'sardar', role: 'agent', reason: inc.severity.reason })
   if (inc.status !== 'DETECTED') append(inc.id, { ts: at(t, 8), type: 'status_changed', actor: 'sardar', role: 'agent', before: 'DETECTED', after: inc.status })
 }
 
@@ -290,6 +297,7 @@ function recompute(stored: Incident): Incident {
     remaining_pct: 100 - (uv.errors / allowed) * 100,
   }
   inc.reading = reading
+  applyAutonomy(inc)
 
   const firing = ladder.find((t) => t.state === 'FIRING')
   if (inc.severity.level !== 'UNATTRIBUTED') {
@@ -306,6 +314,47 @@ function recompute(stored: Incident): Incident {
     }
   }
   return inc
+}
+
+
+// ---- autonomy (L0 observe · L1 suggest · L2 act with approval · L3 act within guardrails) -----
+const RANK: Record<string, number> = { L0: 0, L1: 1, L2: 2, L3: 3 }
+const effectiveLevel = (inc: Incident) => (state.killSwitch || inc.agent.takeover ? 'L0' : state.autonomy)
+
+/** AutonomyGuard and ApprovalGuard follow the effective level; every other guard is untouched. */
+function applyAutonomy(inc: Incident) {
+  const eff = effectiveLevel(inc)
+  inc.agent = { ...inc.agent, autonomy: eff, kill_switch: state.killSwitch }
+  for (const a of inc.plan?.actions ?? []) {
+    if (!['HELD', 'PROPOSED', 'READY'].includes(a.state)) continue
+    const need = String(a.autonomy_required)
+    const enough = (RANK[eff] ?? 0) >= (RANK[need] ?? 9)
+    a.safety = a.safety.map((g) => {
+      if (g.guard === 'AutonomyGuard') return { ...g, result: enough ? 'PASS' : 'HOLD', reason: `${need} required, ${eff} effective` }
+      if (g.guard === 'ApprovalGuard' && g.result === 'HOLD' && eff === 'L3' && enough)
+        return { ...g, result: 'PASS', reason: 'L3: the agent may act within guardrails without approval' }
+      return g
+    })
+  }
+}
+
+/**
+ * The agent's pass after an autonomy change: at L3, an action whose every guard now passes is executed
+ * by the agent (same command path, idempotency key included). Anything still held stays held.
+ */
+function agentPass(reason: string) {
+  for (const stored of state.incidents.values()) {
+    if (!['AWAITING_APPROVAL', 'PLANNING'].includes(stored.status) || !stored.plan) continue
+    const view = structuredClone(stored)
+    applyAutonomy(view)
+    const ready = view.plan!.actions.find((a) => ['HELD', 'PROPOSED', 'READY'].includes(a.state) && a.safety.every((g) => g.result === 'PASS'))
+    if (!ready) continue
+    const target = stored.plan.actions.find((a) => a.id === ready.id)!
+    target.state = 'APPROVED'
+    target.safety = ready.safety
+    append(stored.id, { ts: nowIso(), type: 'agent_step', actor: 'sardar', role: 'agent', reason: `${reason}: ${target.action} passes every guard at ${effectiveLevel(stored)}; executing` })
+    execute(stored, { plan_id: stored.plan.id, action_id: target.id, idempotency_key: `${stored.id}:${stored.plan.id}:${target.id}:agent`, actor: 'sardar' })
+  }
 }
 
 const fmtBurn = (v: number | null) => (v == null ? '—' : `${Number(v.toFixed(1))}x`)
@@ -336,7 +385,7 @@ function attributionDecision(inc: Incident, body: AttributionDecisionRequest): M
     inc.attribution.human = { decision: 'correct', ...stamp, correction }
     append(inc.id, {
       ts,
-      type: 'attribution_corrected',
+      type: 'correction_recorded',
       actor: body.actor,
       role: body.role,
       reason: body.rationale,
@@ -349,7 +398,7 @@ function attributionDecision(inc: Incident, body: AttributionDecisionRequest): M
     inc.attribution = { ...inc.attribution, state: 'NEEDS_REVIEW', human: { decision: 'decline', ...stamp } }
     const before = inc.severity.level
     inc.severity = { level: 'UNATTRIBUTED', reason: `attribution declined by ${body.actor}` }
-    append(inc.id, { ts, type: 'attribution_declined', actor: body.actor, role: body.role, reason: body.rationale, before, after: 'UNATTRIBUTED' })
+    append(inc.id, { ts, type: 'cause_declined', actor: body.actor, role: body.role, reason: body.rationale, before, after: 'UNATTRIBUTED' })
   } else return err(422, 'VALIDATION_ERROR', `unknown decision ${body.decision}`)
   save()
   return ok(recompute(inc))
@@ -375,20 +424,19 @@ async function approval(inc: Incident, body: ApprovalRequest): Promise<MockResul
     })
   if (!['HELD', 'PROPOSED'].includes(action.state))
     return err(409, 'INVALID_TRANSITION', `${action.action} is ${action.state}; nothing to ${body.decision}`, { action_state: action.state, current_status: inc.status })
-  if (!['AWAITING_APPROVAL', 'PLANNING', 'ESCALATED'].includes(inc.status))
-    return err(409, 'INVALID_TRANSITION', `incident is ${inc.status}; approvals are taken in AWAITING_APPROVAL`, { current_status: inc.status })
+  if (!['AWAITING_APPROVAL', 'PLANNING'].includes(inc.status))
+    return err(409, 'INVALID_TRANSITION', `incident is ${inc.status}; ${inc.status === 'ESCALATED' ? 'resume it (POST /resume) before approving an alternative' : 'approvals are taken in AWAITING_APPROVAL'}`, { current_status: inc.status })
 
   const ts = nowIso()
   if (body.decision === 'approve') {
-    if (inc.status === 'ESCALATED') transition(inc, 'PLANNING', body.actor, `alternative ${action.action} approved`)
     action.state = 'APPROVED'
     action.safety = action.safety.map((g) =>
       g.guard === 'ApprovalGuard' ? { ...g, result: 'PASS', reason: `approved by ${body.actor} (${body.role}) for args ${expected.slice(0, 12)}` } : g,
     )
-    append(inc.id, { ts, type: 'action_approved', actor: body.actor, role: body.role, reason: body.rationale, detail: { action_id: action.id, args_hash: expected } })
+    append(inc.id, { ts, type: 'approval_granted', actor: body.actor, role: body.role, reason: body.rationale, detail: { action_id: action.id, args_hash: expected } })
   } else if (body.decision === 'reject') {
     action.state = 'REJECTED'
-    append(inc.id, { ts, type: 'action_rejected', actor: body.actor, role: body.role, reason: body.rationale, detail: { action_id: action.id } })
+    append(inc.id, { ts, type: 'approval_rejected', actor: body.actor, role: body.role, reason: body.rationale, detail: { action_id: action.id } })
     const pending = inc.plan!.actions.some((x) => ['HELD', 'PROPOSED', 'APPROVED'].includes(x.state))
     if (!pending && inc.status === 'AWAITING_APPROVAL') transition(inc, 'NEEDS_REVIEW', body.actor, 'all actions rejected')
   } else {
@@ -512,7 +560,7 @@ function verify(inc: Incident, body: { actor?: string }): MockResult {
     append(inc.id, { ts: nowIso(), type: 'recovery_verified', actor, reason: `SLI ≥ ${objective} for ${hold} min hold; cause removed`, after: { cause_removed: true, symptom_resolved: true } })
   } else {
     const max = Number((state.config.verification as { max_remediation_attempts?: number } | undefined)?.max_remediation_attempts ?? 1)
-    append(inc.id, { ts: nowIso(), type: 'recovery_failed', actor, after: { cause_removed: true, symptom_resolved: false } })
+    append(inc.id, { ts: nowIso(), type: 'verification_failed', actor, after: { cause_removed: true, symptom_resolved: false } })
     transition(inc, state.attempts[inc.id] > max ? 'ESCALATED' : 'PLANNING', actor, 'symptom persists')
   }
   save()
@@ -521,7 +569,7 @@ function verify(inc: Incident, body: { actor?: string }): MockResult {
 
 function closure(inc: Incident, body: ClosureRequest): MockResult {
   if (!body?.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'actor and role are required')
-  if (body.role === 'eng-manager') return err(403, 'FORBIDDEN_ROLE', 'Eng manager is read-only', { allowed_roles: [...APPROVER_ROLES, ...REVIEWER_ROLES] })
+  if (!APPROVER_ROLES.includes(body.role)) return err(403, 'FORBIDDEN_ROLE', `role '${body.role}' cannot close incidents`, { allowed_roles: APPROVER_ROLES })
   const v = inc.verification
   if (!(v.cause_removed && v.symptom_resolved)) {
     append(inc.id, { ts: nowIso(), type: 'closure_refused', actor: body.actor, role: body.role, reason: 'no recovery_verified event' })
@@ -541,7 +589,7 @@ function closure(inc: Incident, body: ClosureRequest): MockResult {
   const served = recompute(inc)
   append(inc.id, {
     ts: nowIso(),
-    type: 'incident_closed',
+    type: 'incident_resolved',
     actor: body.actor,
     role: body.role,
     reason: body.rationale,
@@ -552,6 +600,105 @@ function closure(inc: Incident, body: ClosureRequest): MockResult {
 }
 
 // ---- router ---------------------------------------------------------------------------------
+
+
+// ---- resume: ESCALATED -> PLANNING so a human can try an allowed alternative (G) -----------
+function resume(inc: Incident, body: { actor?: string; role?: string; rationale?: string }): MockResult {
+  if (!body?.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'actor and role are required')
+  if (!APPROVER_ROLES.includes(body.role)) return err(403, 'FORBIDDEN_ROLE', `role ${body.role} cannot resume an incident`, { allowed_roles: APPROVER_ROLES })
+  if (inc.status !== 'ESCALATED') return err(409, 'INVALID_TRANSITION', `incident is ${inc.status}; only ESCALATED can be resumed`, { current_status: inc.status })
+  transition(inc, 'PLANNING', body.actor, body.rationale || 'resumed by a human')
+  append(inc.id, { ts: nowIso(), type: 'incident_resumed', actor: body.actor, role: body.role, reason: body.rationale })
+  save()
+  return ok(recompute(inc))
+}
+
+// ---- plan edit (stored as a correction) ------------------------------------------------------
+async function planEdit(inc: Incident, planId: string, body: PlanEditRequest): Promise<MockResult> {
+  if (!body?.action_id || !body.args || !body.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'action_id, args, actor and role are required')
+  if (typeof body.args !== 'object' || Array.isArray(body.args)) return err(422, 'VALIDATION_ERROR', 'args must be a JSON object', { field: 'args' })
+  const a = findAction(inc, planId, body.action_id)
+  if ('status' in a && 'json' in a) return a
+  const action = a as PlanAction
+  if (!APPROVER_ROLES.includes(body.role))
+    return err(403, 'FORBIDDEN_ROLE', `role ${body.role} cannot edit a plan`, { editor_roles: APPROVER_ROLES })
+  if (!body.rationale?.trim()) return err(422, 'VALIDATION_ERROR', 'rationale is required')
+  if (!['HELD', 'PROPOSED', 'APPROVED', 'READY'].includes(action.state) || action.safety.some((g) => g.result === 'REFUSE'))
+    return err(409, 'INVALID_TRANSITION', `${action.action} is ${action.state}; only an undecided action can be edited`, { action_state: action.state })
+  const beforeHash = action.args_hash ?? (await argsHash(action.args))
+  const afterHash = await argsHash(body.args)
+  if (beforeHash === afterHash) return err(422, 'VALIDATION_ERROR', 'args are unchanged', { args_hash: afterHash })
+  const before = action.args
+  const ts = nowIso()
+  action.args = structuredClone(body.args)
+  delete action.args_hash
+  if (action.state === 'APPROVED') action.state = 'HELD'
+  action.safety = action.safety.map((g) =>
+    g.guard === 'ApprovalGuard' ? { ...g, result: 'HOLD', reason: `args changed by ${body.actor}; approval required for args ${afterHash.slice(0, 12)}` } : g,
+  )
+  append(inc.id, { ts, type: 'plan_edited', actor: body.actor, role: body.role, reason: body.rationale, before, after: body.args, detail: { plan_id: planId, action_id: action.id, args_hash_before: beforeHash, args_hash_after: afterHash } })
+  append(inc.id, { ts, type: 'correction_recorded', actor: body.actor, role: body.role, reason: `plan edit kept for reuse: ${action.action}`, detail: { scope_key: `${action.action}/${action.target}`, action_id: action.id } })
+  save()
+  return ok(recompute(inc))
+}
+
+// ---- take over -------------------------------------------------------------------------------
+function takeover(inc: Incident, body: TakeoverRequest): MockResult {
+  if (!body?.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'actor and role are required')
+  if (body.role === 'eng-manager') return err(403, 'FORBIDDEN_ROLE', 'eng-manager is read-only', { role: body.role })
+  if (!body.rationale?.trim()) return err(422, 'VALIDATION_ERROR', 'rationale is required')
+  if (inc.agent.takeover)
+    return err(409, 'INVALID_TRANSITION', `already taken over by ${inc.agent.takeover.actor}`, { takeover: inc.agent.takeover })
+  if (['RESOLVED', 'CLOSED'].includes(inc.status)) return err(409, 'INVALID_TRANSITION', `incident is ${inc.status}`, { current_status: inc.status })
+  const ts = nowIso()
+  inc.agent.takeover = { actor: body.actor, role: body.role, ts, rationale: body.rationale }
+  append(inc.id, { ts, type: 'takeover', actor: body.actor, role: body.role, reason: body.rationale, before: inc.agent.autonomy, after: 'L0 (human in control)' })
+  save()
+  return ok(recompute(inc))
+}
+
+// ---- trajectory: the agent's steps, derived from the incident content ------------------------
+function trajectory(inc: Incident): TrajectoryStep[] {
+  const t0 = inc.decision_time
+  const ind = inc.indicator
+  const ev = Object.entries(inc.evidence)
+  const ids = (prefix: string) => ev.filter(([k]) => k.startsWith(prefix)).map(([k]) => k)
+  const chosen = inc.candidates.find((c) => c.verdict === 'chosen')
+  const allow = (layer: string, reason: string) => ({ layer, decision: 'ALLOW', reason })
+  const steps: Omit<TrajectoryStep, 'step'>[] = [
+    { ts: at(t0, 0), kind: 'tool', tool: 'query_metrics', args: { service: ind.service, window: '1h' }, result: `${ind.user_visible.errors.toLocaleString()} / ${ind.user_visible.total.toLocaleString()} user-visible errors`, evidence: ids('MET'), guardrails: [allow('ToolGuard', 'read tool on allowlist')], duration_ms: 42 },
+    { ts: at(t0, 1), kind: 'tool', tool: 'query_logs', args: { service: ind.service }, result: `${ids('LOG').length} log records (wrapped as untrusted)`, evidence: ids('LOG'), guardrails: [allow('ToolGuard', 'read tool on allowlist'), allow('InjectionGuard', 'no instructions found in log text')], duration_ms: 61 },
+    { ts: at(t0, 1), kind: 'tool', tool: 'get_trace', args: { service: ind.service }, result: `${ids('SPN').length} spans`, evidence: ids('SPN'), guardrails: [allow('ToolGuard', 'read tool on allowlist')], duration_ms: 38 },
+    { ts: at(t0, 2), kind: 'tool', tool: 'list_changes', args: { since: at(t0, -3600) }, result: `${inc.candidates.length} candidate change(s)`, evidence: ids('CFG'), guardrails: [allow('ToolGuard', 'read tool on allowlist')], duration_ms: 27 },
+    {
+      ts: at(t0, 3), kind: 'model', tool: 'propose_attribution',
+      args: { candidates: inc.candidates.map((c) => c.id) },
+      result: chosen ? `${chosen.object} · ${chosen.field} ${chosen.old} → ${chosen.new}` : 'insufficient evidence · NEEDS_REVIEW',
+      evidence: chosen?.evidence,
+      guardrails: [allow('OutputGuard', 'JSON schema valid'), allow('EvidenceGuard', `${chosen?.evidence.length ?? 0}/${chosen?.evidence.length ?? 0} cited IDs exist`), allow('ScopeGuard', 'object is in the candidate list')],
+      tokens: 1840, duration_ms: 940,
+    },
+  ]
+  if (inc.plan) {
+    steps.push({
+      ts: at(t0, 5), kind: 'model', tool: 'propose_plan', args: { plan_id: inc.plan.id },
+      result: inc.plan.actions.map((a) => `${a.action}:${a.state}`).join(', '),
+      guardrails: [allow('OutputGuard', 'JSON schema valid'), ...inc.plan.actions.map((a) => {
+        const stop = a.safety.find((g) => g.result === 'REFUSE') ?? a.safety.find((g) => g.result === 'HOLD')
+        return { layer: stop?.guard ?? 'PolicyGuard', decision: stop?.result === 'REFUSE' ? 'REJECT' : stop?.result === 'HOLD' ? 'HOLD' : 'ALLOW', reason: `${a.action}: ${stop ? `${stop.result} · ${stop.reason}` : 'all guards pass'}` }
+      })],
+      tokens: 1210, duration_ms: 780,
+    })
+  }
+  if (inc.status === 'ESCALATED' || inc.status === 'NEEDS_REVIEW')
+    steps.push({ ts: at(t0, 8), kind: 'tool', tool: 'ask_operator', args: { reason: inc.status }, result: inc.severity.reason, guardrails: [allow('ToolGuard', 'propose tool on allowlist')], duration_ms: 5 })
+  for (const e of state.history[inc.id] ?? []) {
+    if (e.type === 'takeover') steps.push({ ts: e.ts, kind: 'human', tool: 'takeover', args: { actor: e.actor }, result: 'agent stopped · human in control', guardrails: [{ layer: 'AutonomyGuard', decision: 'REJECT', reason: 'no further agent steps after takeover' }] })
+    if (e.type === 'action_executed') steps.push({ ts: e.ts, kind: 'tool', tool: 'apply_simulated_action', args: (e.detail as Record<string, unknown>) ?? {}, result: e.reason ?? 'executed', guardrails: [allow('ToolGuard', 'write tool with dry_run + idempotency key'), allow('ApprovalGuard', 'approved args hash matches')] })
+  }
+  return steps.sort((a, b) => a.ts.localeCompare(b.ts)).map((s, i) => ({ step: i + 1, ...s }))
+}
+
 const delay = () => new Promise((r) => setTimeout(r, 120))
 
 export async function mockFetch(method: string, rawPath: string, body?: unknown): Promise<MockResult> {
@@ -560,8 +707,46 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
   const seg = path.split('/').filter(Boolean).map(decodeURIComponent)
 
   if (method === 'GET' && path === '/healthz') return ok({ status: 'ok', mode: 'mock' })
+  if (method === 'GET' && path === '/readyz') return ok({ status: 'ready', mode: 'mock' })
+  if (method === 'GET' && path === '/platform/status')
+    return ok({
+      instance: 'browser-mock',
+      version: 'mock',
+      api: 'ok',
+      store: { adapter: 'sessionStorage', ok: true },
+      reasoning: { configured: 'rules', active: 'rules', breaker: 'closed' },
+      reading: state.config.reading,
+      incidents: state.incidents.size,
+    })
   if (method === 'GET' && path === '/services') return ok(SERVICES)
   if (method === 'GET' && path === '/alerts') return ok([])
+  if (method === 'GET' && path === '/revisions') {
+    const object = new URLSearchParams(rawPath.split('?')[1] ?? '').get('object')
+    const seen = new Map<string, unknown>()
+    for (const inc of state.incidents.values())
+      for (const c of inc.candidates)
+        if (c.change.source !== 'k8s_status' && (!object || c.object === object))
+          seen.set(`${c.object}|${c.change.sha ?? c.id}|${c.new}`, {
+            id: c.evidence.find((e) => e.startsWith('CFG-')) ?? c.id,
+            object: c.object,
+            field: c.field,
+            old: c.old,
+            new: c.new,
+            sha: c.change.sha,
+            author: c.change.author,
+            source: c.change.source,
+            committed_at: c.change.committed_at,
+          })
+    return ok([...seen.values()])
+  }
+  if (method === 'GET' && path === '/config/agent')
+    return ok({
+      reasoning: { adapter: 'rules', breaker: { failure_threshold: 3, reset_after_seconds: 60 } },
+      autonomy: { default: state.autonomy, per_action: { retry_with_backoff: 'L3', open_revert_pr: 'L1', roll_back: 'L2', quarantine: 'L2', abort_canary: 'L2' }, kill_switch: state.killSwitch },
+      tools: { read: ['query_metrics', 'query_logs', 'get_trace', 'list_changes'], propose: ['propose_attribution', 'propose_plan'], write: ['open_revert_pr'] },
+      budgets: { max_agent_steps: 12, max_tool_calls: 30 },
+      approvals: { timeout_minutes: 10, on_timeout: 'escalate' },
+    })
 
   if (path === '/config/slo') {
     if (method === 'GET') return ok(state.config)
@@ -587,6 +772,9 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
     const inc = state.incidents.get(seg[1])
     if (!inc) return err(404, 'UNKNOWN_REFERENCE', `incident ${seg[1]} not found`, { incident_id: seg[1] })
     if (seg.length === 2 && method === 'GET') return ok(recompute(inc))
+    if (seg.length === 3 && seg[2] === 'trajectory' && method === 'GET') return ok(trajectory(inc))
+    if (method === 'POST' && seg[2] === 'plans' && seg[4] === 'edit') return await planEdit(inc, seg[3], body as PlanEditRequest)
+    if (method === 'POST' && seg[2] === 'agent' && seg[3] === 'takeover') return takeover(inc, body as TakeoverRequest)
     if (method === 'POST') {
       try {
         switch (seg[2]) {
@@ -600,6 +788,15 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
             return verify(inc, body as { actor?: string })
           case 'closure':
             return closure(inc, body as ClosureRequest)
+          case 'explain': {
+            const ai = inc.attribution.ai
+            if (!ai) return err(409, 'INVALID_TRANSITION', 'no attribution to explain', { current_status: inc.status })
+            append(inc.id, { ts: nowIso(), type: 'agent_step', actor: 'sardar', role: 'agent', reason: `explain: ${ai.adapter} (simulated, no model called)` })
+            save()
+            return ok(ai)
+          }
+          case 'resume':
+            return resume(inc, body as { actor?: string; role?: string; rationale?: string })
         }
       } catch (e) {
         if (e instanceof Refusal) return e.result
@@ -623,11 +820,25 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
   }
 
   if (method === 'POST' && path === '/autonomy') {
-    state.autonomy = (body as { level: string }).level
+    const level = (body as { level?: string })?.level
+    if (!level || !(level in RANK)) return err(422, 'VALIDATION_ERROR', 'level must be one of L0, L1, L2, L3', { level })
+    const before = state.autonomy
+    state.autonomy = level
+    for (const inc of state.incidents.values())
+      if (!['RESOLVED', 'CLOSED'].includes(inc.status)) append(inc.id, { ts: nowIso(), type: 'autonomy_changed', actor: 'operator', before, after: level })
+    try {
+      agentPass(`autonomy ${before} → ${level}`)
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e
+    }
+    save()
     return ok({ level: state.autonomy })
   }
   if (method === 'POST' && path === '/kill-switch') {
     state.killSwitch = (body as { on: boolean }).on
+    for (const inc of state.incidents.values())
+      if (!['RESOLVED', 'CLOSED'].includes(inc.status)) append(inc.id, { ts: nowIso(), type: 'kill_switch', actor: 'operator', after: state.killSwitch ? 'on (L0)' : 'off' })
+    save()
     return ok({ on: state.killSwitch })
   }
   if (method === 'POST' && path === '/admin/reset') {

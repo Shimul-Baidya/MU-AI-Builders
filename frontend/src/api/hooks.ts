@@ -1,18 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client'
+import { api, request } from './client'
 import type {
   ActionRequest,
+  AiBlock,
   ActionResult,
   ApprovalRequest,
   AttributionDecisionRequest,
   ClosureRequest,
   HistoryEvent,
+  AgentConfig,
+  PlatformStatus,
+  Readiness,
+  Revision,
   Incident,
   IncidentListItem,
   ReplayRequest,
   ReplayResponse,
   Service,
   SloConfig,
+  PlanEditRequest,
+  TakeoverRequest,
+  TrajectoryStep,
 } from './types'
 
 export const qk = {
@@ -81,6 +89,54 @@ export function useHealth() {
   })
 }
 
+export function useRevisions(object?: string) {
+  return useQuery({
+    queryKey: ['revisions', object ?? ''],
+    queryFn: async () => unwrapList<Revision>(await api.get(`/revisions${object ? `?object=${encodeURIComponent(object)}` : ''}`)),
+    refetchInterval: 30000,
+  })
+}
+
+export function useAgentConfig() {
+  return useQuery({ queryKey: ['config', 'agent'], queryFn: () => api.get<AgentConfig>('/config/agent'), refetchInterval: 10000 })
+}
+
+/** /readyz answers 503 when the store, worker or a breaker is not ready; treat any error as not ready. */
+export function useReadiness() {
+  return useQuery({
+    queryKey: ['readyz'],
+    queryFn: async (): Promise<Readiness> => {
+      try {
+        return await api.get<Readiness>('/readyz')
+      } catch (e) {
+        return { status: 'not_ready', error: e instanceof Error ? e.message : String(e) }
+      }
+    },
+    refetchInterval: 5000,
+  })
+}
+
+export function usePlatformStatus() {
+  return useQuery({ queryKey: ['platform', 'status'], queryFn: () => api.get<PlatformStatus>('/platform/status'), refetchInterval: 5000, retry: false })
+}
+
+/** True when the configured reasoning adapter is not the one answering (LLM breaker open → rules). */
+/**
+ * Fallback = an LLM is configured but rules are answering (active starts with "rules", or the breaker is open).
+ * active can carry the model name ("llm (gemini-3.5-flash)"), so compare the source, not the whole string.
+ */
+export function isReasoningFallback(r?: PlatformStatus['reasoning']) {
+  if (!r?.configured || !r.active) return false
+  const src = (s: string) => s.trim().split(/[\s(]/)[0].toLowerCase()
+  return src(r.configured) !== src(r.active) || r.breaker === 'open'
+}
+
+export function useReasoningFallback() {
+  const st = usePlatformStatus()
+  const r = st.data?.reasoning
+  return { fallback: isReasoningFallback(r), configured: r?.configured, active: r?.active, breaker: r?.breaker }
+}
+
 export function useSloConfig() {
   return useQuery({ queryKey: qk.sloConfig, queryFn: () => api.get<SloConfig>('/config/slo'), refetchInterval: false })
 }
@@ -104,12 +160,19 @@ export function useReplay() {
   })
 }
 
+/** An autonomy or kill-switch change can hold or release actions on every open incident. */
+function refreshAfterAutonomy(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of [['config', 'agent'], ['incidents'], ['history'], ['trajectory']]) qc.invalidateQueries({ queryKey: key })
+}
+
 export function useAutonomy() {
-  return useMutation({ mutationFn: (level: string) => api.post('/autonomy', { level }) })
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (level: string) => api.post('/autonomy', { level }), onSuccess: () => refreshAfterAutonomy(qc) })
 }
 
 export function useKillSwitch() {
-  return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }) })
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }), onSuccess: () => refreshAfterAutonomy(qc) })
 }
 
 /** The pipeline's own identities. Events by them are machine events, whatever role they carry. */
@@ -156,13 +219,14 @@ export function useHistory(entityId: string | undefined, opts?: { refetchInterva
 }
 
 /** Every incident command refreshes the incident, its history and the list. No optimistic UI (FRONTEND_DESIGN §8). */
-function useIncidentCommand<TReq, TRes>(incidentId: string, path: string) {
+function useIncidentCommand<TReq, TRes>(incidentId: string, path: string | ((body: TReq) => string)) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: TReq) => api.post<TRes>(`/incidents/${encodeURIComponent(incidentId)}${path}`, body),
+    mutationFn: (body: TReq) => api.post<TRes>(`/incidents/${encodeURIComponent(incidentId)}${typeof path === 'string' ? path : path(body)}`, body),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.incident(incidentId) })
       qc.invalidateQueries({ queryKey: qk.history(incidentId) })
+      qc.invalidateQueries({ queryKey: ['trajectory', incidentId] })
       qc.invalidateQueries({ queryKey: qk.incidents, exact: true })
     },
   })
@@ -173,3 +237,30 @@ export const useApproval = (id: string) => useIncidentCommand<ApprovalRequest, u
 export const useExecuteAction = (id: string) => useIncidentCommand<ActionRequest, ActionResult>(id, '/actions')
 export const useVerify = (id: string) => useIncidentCommand<{ actor: string }, unknown>(id, '/verification')
 export const useClose = (id: string) => useIncidentCommand<ClosureRequest, unknown>(id, '/closure')
+export const usePlanEdit = (id: string) =>
+  useIncidentCommand<PlanEditRequest & { plan_id: string }, unknown>(id, (b) => `/plans/${encodeURIComponent(b.plan_id)}/edit`)
+export const useResume = (id: string) => useIncidentCommand<{ actor: string; role: string; rationale: string }, unknown>(id, '/resume')
+/** POST /incidents/{id}/explain with no body: run the AI step again; returns the ai block. */
+export function useExplain(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => request<AiBlock>('POST', `/incidents/${encodeURIComponent(id)}/explain`),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.incident(id) })
+      qc.invalidateQueries({ queryKey: qk.history(id) })
+      qc.invalidateQueries({ queryKey: ['platform', 'status'] })
+    },
+  })
+}
+export const useTakeover = (id: string) => useIncidentCommand<TakeoverRequest, unknown>(id, '/agent/takeover')
+
+/** GET /incidents/{id}/trajectory. A 404 NOT_IMPLEMENTED (endpoint not on the backend yet) is not retried. */
+export function useTrajectory(id: string | undefined) {
+  return useQuery({
+    queryKey: ['trajectory', id ?? ''],
+    queryFn: async () => unwrapList<TrajectoryStep>(await api.get(`/incidents/${encodeURIComponent(id!)}/trajectory`)),
+    enabled: !!id,
+    retry: false,
+    refetchInterval: (q) => (q.state.error ? false : 5000),
+  })
+}

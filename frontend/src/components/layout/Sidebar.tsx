@@ -15,7 +15,8 @@ import {
 } from 'lucide-react'
 import { NavLink } from 'react-router'
 import { useIncidents } from '@/api/hooks'
-import { useDataSource } from '@/api/connection'
+import { useDataSource, useSimulated } from '@/api/connection'
+import { SimulationSwitch } from './SimulationSwitch'
 import { cn } from '@/lib/utils'
 
 interface Item {
@@ -49,6 +50,7 @@ function NavItem({ item }: { item: Item }) {
 export function Sidebar() {
   const { data: incidents } = useIncidents()
   const { source } = useDataSource()
+  const sim = useSimulated()
   const open = incidents?.filter((i) => i.status !== 'RESOLVED').length
 
   const operate: Item[] = [
@@ -67,8 +69,9 @@ export function Sidebar() {
     { to: '/learn', label: 'Learn', icon: GraduationCap },
   ]
 
-  const sys =
-    source === 'api'
+  const sys = sim
+    ? { cls: 'text-agent', label: 'Simulated backend' }
+    : source === 'api'
       ? { cls: 'text-ok', label: 'Operational' }
       : source === 'mock'
         ? { cls: 'text-warn', label: 'API unreachable' }
@@ -106,6 +109,7 @@ export function Sidebar() {
           ))}
         </div>
       </nav>
+      <SimulationSwitch />
     </aside>
   )
 }

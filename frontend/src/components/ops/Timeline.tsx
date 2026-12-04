@@ -9,7 +9,7 @@ function eventTone(type: string) {
   if (/refused|failed|rejected|declined|escalat/.test(type)) return 'text-crit'
   if (/held|approval_required|transition_refused/.test(type)) return 'text-human'
   if (/replayed/.test(type)) return 'text-neutral'
-  if (/executed|verified|closed|approved|confirmed/.test(type)) return 'text-ok'
+  if (/executed|verified|closed|approved|granted|resolved|confirmed|resumed/.test(type)) return 'text-ok'
   return 'text-fg'
 }
 

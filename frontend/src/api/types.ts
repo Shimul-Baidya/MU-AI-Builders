@@ -46,6 +46,8 @@ export interface LadderTier {
   burn_short: number | null
   state: TierState
   projected_fire_at: string | null
+  /** How the reading filled a missing window (e.g. "long window extrapolated…"). */
+  assumption?: string
 }
 
 export interface Budget {
@@ -107,17 +109,26 @@ export interface RuledOut {
   candidate_id?: string
 }
 
+/** attribution.ai, also returned by POST /incidents/{id}/explain. */
+export interface AiBlock {
+  /** "llm (gemini-3.5-flash)" | "rules (AI analysis pending)" | "rules (fallback: <reason>)" */
+  adapter: string
+  intent: string
+  intent_quote?: string
+  narrative: string
+  unknowns: string[]
+  /** The model and the rules disagree (or the critic objected): a human must review. */
+  review_requested?: boolean
+  disagreements?: unknown[]
+  model?: string
+  [k: string]: unknown
+}
+
 export interface Attribution {
   state: string
   candidate_id: string | null
   distinguishing_metric?: string
-  ai?: {
-    adapter: string
-    intent: string
-    intent_quote?: string
-    narrative: string
-    unknowns: string[]
-  }
+  ai?: AiBlock
   human: {
     decision: string | null
     actor?: string
@@ -148,6 +159,10 @@ export interface Blast {
   internal_rate: number | null
   user_visible_rate: number | null
   amplification: number | null
+  /** Corrected reading: total attempts ÷ first attempts. */
+  load_amplification?: number | null
+  /** Source counters behind the rates (e.g. upstream_rq_total, upstream_rq_retry). */
+  counters?: Record<string, unknown>
 }
 
 export interface SafetyResult {
@@ -169,6 +184,8 @@ export interface PlanAction {
   autonomy_required: AutonomyLevel | string
   safety: SafetyResult[]
   state: string
+  /** out_of_band | git: how the change reaches the target (SelfHealOwnershipGuard depends on it). */
+  channel?: string
   /** Server-computed hash of `args`; when present the UI sends it back verbatim in approvals. */
   args_hash?: string
 }
@@ -197,6 +214,8 @@ export interface AgentSummary {
   kill_switch: boolean
   steps: number
   last_guardrail: string
+  /** Set once a human takes over: the agent stops at its next step. */
+  takeover?: { actor: string; role?: string; ts: string; rationale?: string } | null
 }
 
 export interface Incident {
@@ -219,6 +238,57 @@ export interface Incident {
   verification: Verification
   agent: AgentSummary
   history_count: number
+  /** Optional per-stage result from the pipeline; the UI derives it from the view when absent. */
+  pipeline?: PipelineStage[]
+}
+
+export interface PipelineStage {
+  stage: string
+  state: 'done' | 'current' | 'stopped' | 'pending' | string
+  reason?: string
+}
+
+/** GET /revisions: one config change (git, gitops, k8s audit, flags). */
+export interface Revision {
+  id: string
+  object: string
+  field: string
+  old: string
+  new: string
+  sha?: string
+  author?: string
+  source: string
+  committed_at?: string
+  message?: string
+  [k: string]: unknown
+}
+
+/** GET /config/agent (config/agent.yaml). */
+export interface AgentConfig {
+  reasoning?: { adapter?: string; llm?: Record<string, unknown>; breaker?: { failure_threshold?: number; reset_after_seconds?: number } }
+  autonomy?: { default?: string; per_action?: Record<string, string>; kill_switch?: boolean }
+  tools?: Record<string, string[]>
+  budgets?: Record<string, number>
+  approvals?: { timeout_minutes?: number; on_timeout?: string }
+  [k: string]: unknown
+}
+
+/** GET /readyz */
+export interface Readiness {
+  status: string
+  [k: string]: unknown
+}
+
+/** GET /platform/status (subset the UI reads). */
+export interface PlatformStatus {
+  instance?: string
+  version?: string
+  api?: string
+  store?: { adapter?: string; ok?: boolean }
+  reasoning?: { configured?: string; active?: string; /** closed | open | half_open */ breaker?: string }
+  reading?: string
+  incidents?: number
+  [k: string]: unknown
 }
 
 /** GET /incidents may return full views or summaries; the UI only relies on these fields. */
@@ -340,4 +410,41 @@ export interface HistoryEvent {
   before?: unknown
   after?: unknown
   detail?: unknown
+}
+
+/** POST /incidents/{id}/plans/{pid}/edit: operator edit, stored as a correction. */
+export interface PlanEditRequest {
+  action_id: string
+  args: Record<string, unknown>
+  actor: string
+  role: string
+  rationale: string
+}
+
+/** POST /incidents/{id}/agent/takeover */
+export interface TakeoverRequest {
+  actor: string
+  role: string
+  rationale: string
+}
+
+export interface GuardrailDecision {
+  layer: string
+  decision: 'ALLOW' | 'HOLD' | 'REJECT' | string
+  reason?: string
+}
+
+/** GET /incidents/{id}/trajectory: one bounded-agent step (recorded as an agent_step event). */
+export interface TrajectoryStep {
+  step: number
+  ts: string
+  kind: 'tool' | 'model' | 'human' | string
+  tool: string
+  args?: Record<string, unknown>
+  result?: string
+  evidence?: string[]
+  guardrails: GuardrailDecision[]
+  tokens?: number
+  duration_ms?: number
+  rejected?: boolean
 }
