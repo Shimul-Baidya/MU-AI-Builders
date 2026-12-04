@@ -97,11 +97,14 @@ export interface Candidate {
   checks: CandidateChecks
   evidence: string[]
   verdict: 'chosen' | 'ruled_out' | 'candidate' | string
+  /** Reason when ruled out (API). */
+  why?: string
 }
 
 export interface RuledOut {
   what: string
   why: string
+  candidate_id?: string
 }
 
 export interface Attribution {
@@ -134,6 +137,8 @@ export interface EvidenceItem {
   value?: unknown
   adapter?: string
   raw?: unknown
+  /** Log text, commit messages, span attributes: data, never instructions. */
+  untrusted?: boolean
 }
 
 export interface Blast {
@@ -149,6 +154,7 @@ export interface SafetyResult {
   guard: string
   result: GuardResult
   reason: string
+  approver_role?: string | null
 }
 
 export interface PlanAction {
@@ -233,6 +239,8 @@ export interface ReplayRequest {
 export interface ReplayResponse {
   replay_id: string
   incident_ids: string[]
+  /** Same bytes + reading as an earlier replay: the existing incident is returned (R5). */
+  deduplicated?: boolean
 }
 
 export interface ApiErrorBody {
@@ -324,6 +332,8 @@ export interface HistoryEvent {
   entity_id?: string
   actor?: string
   role?: string
+  /** human | agent | system. Derived in the UI when the API omits it. */
+  actor_type?: string
   reason?: string
   before?: unknown
   after?: unknown

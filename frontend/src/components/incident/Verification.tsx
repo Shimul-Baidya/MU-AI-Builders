@@ -66,7 +66,7 @@ export function VerificationPanel({ inc, primary }: { inc: Incident; primary: Pr
 
 /** Close incident: disabled with the reason until verification is recorded. The dialog shows budget consumed. */
 export function CloseIncidentButton({ inc, primary }: { inc: Incident; primary: PrimaryStep }) {
-  const { role, actor, roleLabel } = useOps()
+  const { role, actor, roleLabel, apiRole } = useOps()
   const gate = canOperate(role)
   const close = useClose(inc.id)
   const [open, setOpen] = useState(false)
@@ -81,7 +81,7 @@ export function CloseIncidentButton({ inc, primary }: { inc: Incident; primary: 
 
   const submit = async () => {
     try {
-      await close.mutateAsync({ actor, role, rationale: rationale.trim() })
+      await close.mutateAsync({ actor, role: apiRole, rationale: rationale.trim() })
       toastOk(`${inc.id} resolved`, `POST /incidents/${inc.id}/closure`)
       setOpen(false)
     } catch (e) {

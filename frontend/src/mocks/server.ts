@@ -62,8 +62,9 @@ const DEFAULT_CONFIG: SloConfig = {
 const FIXTURE_RPS = 100
 /** Healthy edge SLI after a fix: the fixture baseline 18/25,758 ≈ 0.07% errors (§5.9). */
 const BASELINE_SLI = 1 - 18 / 25758
-const APPROVER_ROLES = ['sre', 'platform']
-const REVIEWER_ROLES = ['owner']
+// Role names as the API uses them (core/safety.py: approver_role "sre-oncall").
+const APPROVER_ROLES = ['sre-oncall', 'platform-engineer']
+const REVIEWER_ROLES = ['service-owner']
 
 // ---- persisted state ------------------------------------------------------------------------
 const STORE_KEY = 'chabagan.mock.v3'
@@ -520,7 +521,7 @@ function verify(inc: Incident, body: { actor?: string }): MockResult {
 
 function closure(inc: Incident, body: ClosureRequest): MockResult {
   if (!body?.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'actor and role are required')
-  if (body.role === 'manager') return err(403, 'FORBIDDEN_ROLE', 'Eng manager is read-only', { allowed_roles: ['sre', 'platform', 'owner'] })
+  if (body.role === 'eng-manager') return err(403, 'FORBIDDEN_ROLE', 'Eng manager is read-only', { allowed_roles: [...APPROVER_ROLES, ...REVIEWER_ROLES] })
   const v = inc.verification
   if (!(v.cause_removed && v.symptom_resolved)) {
     append(inc.id, { ts: nowIso(), type: 'closure_refused', actor: body.actor, role: body.role, reason: 'no recovery_verified event' })

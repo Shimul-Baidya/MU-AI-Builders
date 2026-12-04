@@ -50,7 +50,7 @@ interface Props {
 
 /** Approve / Edit / Reject / Execute for one plan action. Every result is server-confirmed (no optimistic UI). */
 export function ActionControls({ inc, action, primary }: Props) {
-  const { role, actor } = useOps()
+  const { role, actor, apiRole } = useOps()
   const approval = useApproval(inc.id)
   const exec = useExecuteAction(inc.id)
   const hash = useArgsHash(action)
@@ -135,8 +135,8 @@ export function ActionControls({ inc, action, primary }: Props) {
         loading={approval.isPending}
         onSubmit={async (rationale) => {
           try {
-            await approval.mutateAsync({ plan_id: inc.plan!.id, action_id: action.id, decision: 'approve', args_hash: hash!, actor, role, rationale })
-            toastOk(`${action.action} approved`, `args ${hash!.slice(0, 12)} · ${role}`)
+            await approval.mutateAsync({ plan_id: inc.plan!.id, action_id: action.id, decision: 'approve', args_hash: hash!, actor, role: apiRole, rationale })
+            toastOk(`${action.action} approved`, `args ${hash!.slice(0, 12)} · ${apiRole}`)
             setDialog(null)
           } catch (e) {
             toastError(e)
@@ -150,7 +150,7 @@ export function ActionControls({ inc, action, primary }: Props) {
         loading={approval.isPending}
         onSubmit={async (rationale) => {
           try {
-            await approval.mutateAsync({ plan_id: inc.plan!.id, action_id: action.id, decision: 'reject', args_hash: hash!, actor, role, rationale })
+            await approval.mutateAsync({ plan_id: inc.plan!.id, action_id: action.id, decision: 'reject', args_hash: hash!, actor, role: apiRole, rationale })
             toastOk(`${action.action} rejected`)
             setDialog(null)
           } catch (e) {
@@ -216,6 +216,7 @@ function ApproveDialog({
 }) {
   const { roleLabel, actor } = useOps()
   const [rationale, setRationale] = useState('')
+  const approverRoles = [...new Set(action.safety.filter((g) => g.result === 'HOLD' && g.approver_role).map((g) => g.approver_role!))]
   return (
     <Dialog
       open={open}
@@ -249,6 +250,12 @@ function ApproveDialog({
         <dd>
           {actor} · {roleLabel}
         </dd>
+        {approverRoles.length > 0 && (
+          <>
+            <dt className="text-muted">Server asks for</dt>
+            <dd className="font-mono text-[12px]">{approverRoles.join(' or ')}</dd>
+          </>
+        )}
       </dl>
       <div>
         <div className="eyebrow text-[10px] mb-1">Safety chain</div>

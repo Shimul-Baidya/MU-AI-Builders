@@ -44,7 +44,7 @@ export function HumanDecision({ inc }: { inc: Incident }) {
 
 /** Confirm / Correct / Decline (Service owner). Correct opens an inline form. */
 export function AttributionReview({ inc }: { inc: Incident }) {
-  const { role, actor } = useOps()
+  const { role, actor, apiRole } = useOps()
   const gate = canReviewAttribution(role)
   const mut = useAttributionDecision(inc.id)
   const [mode, setMode] = useState<null | 'correct' | 'decline'>(null)
@@ -53,7 +53,7 @@ export function AttributionReview({ inc }: { inc: Incident }) {
 
   const send = async (body: Omit<AttributionDecisionRequest, 'actor' | 'role'>, label: string) => {
     try {
-      await mut.mutateAsync({ ...body, actor, role })
+      await mut.mutateAsync({ ...body, actor, role: apiRole })
       toastOk(`Attribution ${label}`, `POST /incidents/${inc.id}/attribution`)
       setMode(null)
     } catch (e) {

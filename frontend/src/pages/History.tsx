@@ -14,7 +14,6 @@ import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { bstDateTime } from '@/lib/format'
 
-const MACHINE = new Set(['agent', 'guard', 'system'])
 type ActorFilter = 'all' | 'human' | 'machine'
 
 function download(name: string, text: string, type: string) {
@@ -93,7 +92,7 @@ function EntityHistory({ entityId }: { entityId: string }) {
   const filtered = events.filter(
     (e) =>
       (!type || e.type.includes(type.trim())) &&
-      (actor === 'all' || (actor === 'machine' ? MACHINE.has(e.role ?? '') : !MACHINE.has(e.role ?? '') && !!e.actor)),
+      (actor === 'all' || (actor === 'machine' ? e.actor_type !== 'human' : e.actor_type === 'human')),
   )
   return (
     <Page

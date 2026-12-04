@@ -2,7 +2,7 @@ import { CircleHelp } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { useHistory, useIncident, useServices } from '@/api/hooks'
 import { ApiError } from '@/api/client'
-import type { Incident } from '@/api/types'
+import type { Incident, PlanAction } from '@/api/types'
 import { Page } from '@/components/layout/Page'
 import { AgentNote } from '@/components/ops/AgentNote'
 import { BurnLadderTable } from '@/components/ops/BurnLadderTable'
@@ -234,7 +234,10 @@ function DecisionsPanel({ inc, ownerTeam, ownerService }: { inc: Incident; owner
             text: `No · ${refused.action} refused by ${refusedBy ?? 'safety chain'}; alternative ${action.action} ${holdNames.length ? `held by ${holdNames.join(' + ')}` : 'allowed'}`,
           }
         : holdNames.length
-          ? { tone: 'human' as const, text: `Not automatically · ${action.action} held by ${holdNames.join(' + ')}; an Owner must approve` }
+          ? {
+              tone: 'human' as const,
+              text: `Not automatically · ${action.action} held by ${holdNames.join(' + ')}; needs approval by ${approvers(action) || 'an Owner'}`,
+            }
           : { tone: 'ok' as const, text: `Yes · ${action.action} passes the safety chain` }
 
   const toneCls = { crit: 'text-crit', warn: 'text-warn', ok: 'text-ok', human: 'text-human', neutral: 'text-muted' }
@@ -254,6 +257,11 @@ function DecisionsPanel({ inc, ownerTeam, ownerService }: { inc: Incident; owner
       {row('D3', 'Can we fix it automatically?', d3, `owner: ${ownerTeam ?? 'unknown'}`)}
     </Panel>
   )
+}
+
+/** Approver roles the server named on the HOLDs (e.g. sre-oncall). */
+function approvers(a: PlanAction) {
+  return [...new Set(a.safety.filter((g) => g.result === 'HOLD' && g.approver_role).map((g) => g.approver_role))].join(' or ')
 }
 
 function RecentHistory({ inc }: { inc: Incident }) {
@@ -366,7 +374,7 @@ function InvestigationPanel({ inc }: { inc: Incident }) {
   const chosen = chosenCandidate(inc)
   const others = inc.candidates.filter((c) => c !== chosen)
   // ruled_out entries that are not already rendered as a candidate card
-  const extra = inc.ruled_out.filter((r) => !others.some((c) => describes(r.what, c)))
+  const extra = inc.ruled_out.filter((r) => !inc.candidates.some((c) => describes(r, c)))
   const base = chosen ? 1 : 0
   return (
     <Panel title={`Investigation · ${inc.candidates.length + extra.length} hypotheses`}>
@@ -380,7 +388,7 @@ function InvestigationPanel({ inc }: { inc: Incident }) {
               key={c.id}
               rank={base + i + 1}
               candidate={c}
-              reason={inc.ruled_out.find((r) => describes(r.what, c))?.why ?? failedChecks(c)}
+              reason={inc.ruled_out.find((r) => describes(r, c))?.why ?? c.why ?? failedChecks(c)}
             />
           ))}
           {extra.map((r, i) => (
@@ -392,10 +400,11 @@ function InvestigationPanel({ inc }: { inc: Incident }) {
   )
 }
 
-/** A ruled_out entry refers to a candidate when it names the candidate's commit or evidence id. */
-function describes(what: string, c: Incident['candidates'][number]) {
+/** A ruled_out entry refers to a candidate by candidate_id, or by naming its commit or evidence id. */
+function describes(r: Incident['ruled_out'][number], c: Incident['candidates'][number]) {
+  if (r.candidate_id) return r.candidate_id === c.id
   const refs = [c.change.sha, ...c.evidence].filter((x): x is string => !!x)
-  return refs.some((r) => what.includes(r))
+  return refs.some((ref) => r.what.includes(ref))
 }
 
 function failedChecks(c: Incident['candidates'][number]) {
