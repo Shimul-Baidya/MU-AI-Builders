@@ -1,6 +1,6 @@
 import { Check, Pencil, Play, RotateCw, Undo2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useApproval, useExecuteAction, useResume } from '@/api/hooks'
+import { useApproval, useExecuteAction, useHistory, useResume } from '@/api/hooks'
 import type { ActionResult, Incident, PlanAction } from '@/api/types'
 import { GuardChain } from '@/components/ops/GuardChain'
 import { StatusChip, type Tone } from '@/components/ops/StatusChip'
@@ -10,7 +10,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { Label, Textarea } from '@/components/ui/input'
 import { bstTime } from '@/lib/format'
 import { argsHash, canonicalJson } from '@/lib/hash'
-import { isEscalation, type PrimaryStep } from '@/lib/incident'
+import { isEscalation, rejectionOf, type PrimaryStep } from '@/lib/incident'
 import { canApprove, canOperate } from '@/lib/roles'
 import { PlanEditDialog } from './PlanEditDialog'
 import { useOps } from '@/state/ops'
@@ -56,6 +56,8 @@ export function ActionControls({ inc, action, primary }: Props) {
   const exec = useExecuteAction(inc.id)
   const resume = useResume(inc.id)
   const hash = useArgsHash(action)
+  const history = useHistory(inc.id)
+  const rejection = action.state === 'REJECTED' ? ({ ts: '', type: 'approval_rejected' } as const) : rejectionOf(history.data, action)
   const [dialog, setDialog] = useState<'approve' | 'reject' | 'edit' | 'resume' | null>(null)
   const [result, setResult] = useState<ActionResult | null>(null)
 
@@ -87,6 +89,18 @@ export function ActionControls({ inc, action, primary }: Props) {
       toastError(e)
     }
   }
+
+  if (rejection)
+    return (
+      <div className="space-y-1.5" data-testid="action-rejected">
+        <ActionStateChip state="REJECTED" />
+        <p className="type-sm text-muted">
+          Rejected{'actor' in rejection && rejection.actor ? ` by ${rejection.actor}${rejection.role ? ` (${rejection.role})` : ''}` : ''}
+          {rejection.ts ? ` at ${bstTime(rejection.ts)}` : ''}
+          {'reason' in rejection && rejection.reason ? `: “${rejection.reason}”` : ''}. It is not offered again; a new plan is needed to try it.
+        </p>
+      </div>
+    )
 
   if (needsResume)
     return (

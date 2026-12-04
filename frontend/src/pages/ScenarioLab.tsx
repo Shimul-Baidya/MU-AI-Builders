@@ -143,7 +143,7 @@ export function ScenarioLabPage() {
           <div className="space-y-3">
             <div>
               <Label>commit_messages</Label>
-              <Textarea rows={5} className="w-full" value={commits} onChange={(e) => setCommits(e.target.value)} placeholder={'{\n  "<CFG id or sha>": "EMERGENCY-1200: cap ledger connections"\n}'} />
+              <Textarea rows={5} className="w-full" value={commits} onChange={(e) => setCommits(e.target.value)} placeholder={'{\n  "<CFG record id, e.g. from the evidence drawer>": "EMERGENCY-1200: cap ledger connections"\n}'} />
             </div>
             <div>
               <Label>log_texts</Label>
