@@ -569,7 +569,7 @@ function verify(inc: Incident, body: { actor?: string }): MockResult {
 
 function closure(inc: Incident, body: ClosureRequest): MockResult {
   if (!body?.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'actor and role are required')
-  if (body.role === 'eng-manager') return err(403, 'FORBIDDEN_ROLE', 'Eng manager is read-only', { allowed_roles: [...APPROVER_ROLES, ...REVIEWER_ROLES] })
+  if (!APPROVER_ROLES.includes(body.role)) return err(403, 'FORBIDDEN_ROLE', `role '${body.role}' cannot close incidents`, { allowed_roles: APPROVER_ROLES })
   const v = inc.verification
   if (!(v.cause_removed && v.symptom_resolved)) {
     append(inc.id, { ts: nowIso(), type: 'closure_refused', actor: body.actor, role: body.role, reason: 'no recovery_verified event' })
