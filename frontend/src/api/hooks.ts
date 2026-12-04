@@ -257,6 +257,8 @@ export function useExplain(id: string) {
     },
   })
 }
+export const useRunAgent = (id: string) =>
+  useIncidentCommand<{ adapter: string; actor: string; role: string }, { run_id?: string; status?: string }>(id, '/agent/run')
 export const useTakeover = (id: string) => useIncidentCommand<TakeoverRequest, unknown>(id, '/agent/takeover')
 
 /** GET /incidents/{id}/trajectory. A 404 NOT_IMPLEMENTED (endpoint not on the backend yet) is not retried. */
@@ -266,6 +268,6 @@ export function useTrajectory(id: string | undefined) {
     queryFn: async () => unwrapList<TrajectoryStep>(await api.get(`/incidents/${encodeURIComponent(id!)}/trajectory`)),
     enabled: !!id,
     retry: false,
-    refetchInterval: (q) => (q.state.error ? false : 5000),
+    refetchInterval: (q) => (q.state.error ? false : 1500),
   })
 }

@@ -19,6 +19,7 @@ import { LifecycleStatus, ReadingBadge, SevBadge } from '@/components/ops/badges
 import { ActionControls, ActionStateChip } from '@/components/incident/ActionControls'
 import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
 import { PlanPanel } from '@/components/incident/PlanPanel'
+import { RunAgentButton } from '@/components/incident/RunAgent'
 import { TakeoverButton } from '@/components/incident/Takeover'
 import { AskAiAgain } from '@/components/incident/AskAiAgain'
 import { AutonomyLine } from '@/components/incident/AutonomyLine'
@@ -93,6 +94,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
           <ReadingBadge reading={inc.reading} />
           <SevBadge severity={inc.severity} />
           <LifecycleStatus status={inc.status} />
+          <RunAgentButton inc={inc} />
           <TakeoverButton inc={inc} />
           <CloseIncidentButton inc={inc} primary={primary} />
         </div>

@@ -21,7 +21,7 @@ export function TrajectoryPanel({ inc, className }: { inc: Incident; className?:
   const notOnBackend = q.error instanceof ApiError && (q.error.code === 'NOT_IMPLEMENTED' || q.error.status === 404)
   // Until GET /trajectory exists, rebuild the steps from the append-only audit history (nothing invented).
   const hist = useHistory(notOnBackend ? inc.id : undefined)
-  const steps = notOnBackend ? fromHistory(hist.data ?? []) : (q.data ?? [])
+  const steps = (notOnBackend ? fromHistory(hist.data ?? []) : (q.data ?? [])).map((s, i) => ({ ...s, step: s.step ?? i + 1, guardrails: s.guardrails ?? [] }))
   const [cursor, setCursor] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const last = steps.length - 1
@@ -83,7 +83,7 @@ export function TrajectoryPanel({ inc, className }: { inc: Incident; className?:
 
           <ol className="flex gap-1" aria-label="Steps">
             {steps.map((s, i) => (
-              <li key={s.step} className="flex-1">
+              <li key={i} className="flex-1">
                 <button
                   type="button"
                   onClick={() => (setPlaying(false), setCursor(i))}
@@ -100,7 +100,7 @@ export function TrajectoryPanel({ inc, className }: { inc: Incident; className?:
 
           <ul className="space-y-1">
             {steps.slice(0, at + 1).map((s, i) => (
-              <StepRow key={s.step} step={s} active={i === at} />
+              <StepRow key={i} step={s} active={i === at} />
             ))}
           </ul>
         </div>
@@ -117,7 +117,10 @@ function StepRow({ step: s, active }: { step: TrajectoryStep; active: boolean })
         <StatusChip tone={s.kind === 'human' ? 'human' : 'neutral'} icon={null} dashed={s.kind === 'model'}>
           {s.kind}
         </StatusChip>
+        {s.role && <StatusChip tone="neutral" icon={null}>{s.role}</StatusChip>}
         <span className="font-mono text-fg">{s.tool}</span>
+        {s.skill && <span className="font-mono text-[11px] text-agent" title="runbook (skills/*/SKILL.md)">skill:{s.skill}</span>}
+        {(s.adapter || s.model) && <span className="font-mono text-[11px] text-faint">{[s.adapter, s.model].filter(Boolean).join(' · ')}</span>}
         {s.args && Object.keys(s.args).length > 0 && <span className="font-mono text-faint truncate">{JSON.stringify(s.args)}</span>}
         <span className="ml-auto font-mono text-faint shrink-0">
           {bstTime(s.ts)}
@@ -125,12 +128,13 @@ function StepRow({ step: s, active }: { step: TrajectoryStep; active: boolean })
           {s.tokens != null && ` · ${s.tokens} tok`}
         </span>
       </div>
+      {!active && s.summary && <div className="pl-7 text-muted truncate">{s.summary}</div>}
       {active && (
         <div className="mt-1 pl-7 space-y-1">
-          {s.result && (
+          {(s.summary || s.result) && (
             <div>
-              <span className="text-muted">result </span>
-              <span className="font-mono text-fg">{s.result}</span>
+              <span className="text-muted">{s.summary ? 'summary ' : 'result '}</span>
+              <span className="font-mono text-fg">{s.summary ?? s.result}</span>
             </div>
           )}
           {s.evidence && s.evidence.length > 0 && (

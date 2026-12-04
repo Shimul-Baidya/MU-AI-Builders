@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { fetchHistory, qk, useAgentConfig, useAutonomy, useIncidents, useKillSwitch } from '@/api/hooks'
 import type { HistoryEvent, Incident, PlanAction } from '@/api/types'
 import { TrajectoryPanel } from '@/components/incident/Trajectory'
+import { RunAgentButton } from '@/components/incident/RunAgent'
 import { TakeoverButton } from '@/components/incident/Takeover'
 import { Page } from '@/components/layout/Page'
 import { AiAdapterBadge } from '@/components/ops/AiAdapterBadge'
@@ -242,7 +243,8 @@ export function AgentActivityPage() {
               <div className="flex items-center gap-2">
                 <span className="type-title truncate">{selected.title}</span>
                 <span className="ml-auto flex items-center gap-2">
-                  <TakeoverButton inc={selected} />
+                  <RunAgentButton inc={selected} />
+          <TakeoverButton inc={selected} />
                   <Link to={`/incidents/${selected.id}`}>
                     <Button size="sm" variant="ghost">
                       <ExternalLink /> Open incident
