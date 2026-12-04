@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client'
+import { api, request } from './client'
 import type {
   ActionRequest,
+  AiBlock,
   ActionResult,
   ApprovalRequest,
   AttributionDecisionRequest,
@@ -123,7 +124,7 @@ export function usePlatformStatus() {
 export function useReasoningFallback() {
   const st = usePlatformStatus()
   const r = st.data?.reasoning
-  return { fallback: !!r?.configured && !!r?.active && r.configured !== r.active, configured: r?.configured, active: r?.active }
+  return { fallback: !!r?.configured && !!r?.active && r.configured !== r.active, configured: r?.configured, active: r?.active, breaker: r?.breaker }
 }
 
 export function useSloConfig() {
@@ -229,6 +230,18 @@ export const useClose = (id: string) => useIncidentCommand<ClosureRequest, unkno
 export const usePlanEdit = (id: string) =>
   useIncidentCommand<PlanEditRequest & { plan_id: string }, unknown>(id, (b) => `/plans/${encodeURIComponent(b.plan_id)}/edit`)
 export const useResume = (id: string) => useIncidentCommand<{ actor: string; role: string; rationale: string }, unknown>(id, '/resume')
+/** POST /incidents/{id}/explain with no body: run the AI step again; returns the ai block. */
+export function useExplain(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => request<AiBlock>('POST', `/incidents/${encodeURIComponent(id)}/explain`),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.incident(id) })
+      qc.invalidateQueries({ queryKey: qk.history(id) })
+      qc.invalidateQueries({ queryKey: ['platform', 'status'] })
+    },
+  })
+}
 export const useTakeover = (id: string) => useIncidentCommand<TakeoverRequest, unknown>(id, '/agent/takeover')
 
 /** GET /incidents/{id}/trajectory. A 404 NOT_IMPLEMENTED (endpoint not on the backend yet) is not retried. */

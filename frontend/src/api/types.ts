@@ -109,17 +109,26 @@ export interface RuledOut {
   candidate_id?: string
 }
 
+/** attribution.ai, also returned by POST /incidents/{id}/explain. */
+export interface AiBlock {
+  /** "llm (gemini-3.5-flash)" | "rules (AI analysis pending)" | "rules (fallback: <reason>)" */
+  adapter: string
+  intent: string
+  intent_quote?: string
+  narrative: string
+  unknowns: string[]
+  /** The model and the rules disagree (or the critic objected): a human must review. */
+  review_requested?: boolean
+  disagreements?: unknown[]
+  model?: string
+  [k: string]: unknown
+}
+
 export interface Attribution {
   state: string
   candidate_id: string | null
   distinguishing_metric?: string
-  ai?: {
-    adapter: string
-    intent: string
-    intent_quote?: string
-    narrative: string
-    unknowns: string[]
-  }
+  ai?: AiBlock
   human: {
     decision: string | null
     actor?: string
@@ -276,7 +285,7 @@ export interface PlatformStatus {
   version?: string
   api?: string
   store?: { adapter?: string; ok?: boolean }
-  reasoning?: { configured?: string; active?: string; breaker?: string }
+  reasoning?: { configured?: string; active?: string; /** closed | open | half_open */ breaker?: string }
   reading?: string
   incidents?: number
   [k: string]: unknown

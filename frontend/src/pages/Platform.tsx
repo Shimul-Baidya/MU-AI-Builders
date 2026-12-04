@@ -27,7 +27,7 @@ export function PlatformPage() {
           <KPI label="Readiness" value={ready.data ? (isReady ? 'ready' : 'not ready') : '—'} tone={ready.data && !isReady ? 'crit' : 'default'} sub="GET /readyz" />
           <KPI label="API instance" value={<span className="font-mono text-[18px]">{s?.instance ?? '—'}</span>} sub={s?.version ? `version ${s.version}` : undefined} />
           <KPI label="Audit store" value={<span className="font-mono text-[18px]">{s?.store?.adapter ?? '—'}</span>} tone={s?.store && !s.store.ok ? 'crit' : 'default'} sub={s?.store ? (s.store.ok ? 'writable' : 'NOT writable: execution refused') : undefined} />
-          <KPI label="Reasoning" value={<span className="font-mono text-[18px]">{r?.active ?? '—'}</span>} tone={fallback ? 'warn' : 'default'} sub={r ? `configured ${r.configured}${fallback ? ' · breaker open, fallback' : ''}` : undefined} />
+          <KPI label="Reasoning" value={<span className="font-mono text-[18px]">{r?.active ?? '—'}</span>} tone={fallback || (r?.breaker && r.breaker !== 'closed') ? 'warn' : 'default'} sub={r ? `configured ${r.configured}${r.breaker ? ` · breaker ${r.breaker.replace('_', '-')}` : fallback ? ' · fallback' : ''}` : undefined} />
           <KPI label="Telemetry" value={<span className="font-mono text-[18px]">{(s?.telemetry as { adapter?: string } | undefined)?.adapter ?? '—'}</span>} sub={s?.reading ? `reading ${s.reading}` : undefined} />
           <KPI label="Incidents stored" value={s?.incidents ?? '—'} sub={`autonomy ${autonomy}${killSwitch ? ' · kill switch ON' : ''}`} tone={killSwitch ? 'crit' : 'default'} />
         </KPIStrip>

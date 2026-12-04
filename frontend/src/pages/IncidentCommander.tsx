@@ -20,6 +20,7 @@ import { ActionControls, ActionStateChip } from '@/components/incident/ActionCon
 import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
 import { PlanPanel } from '@/components/incident/PlanPanel'
 import { TakeoverButton } from '@/components/incident/Takeover'
+import { AskAiAgain } from '@/components/incident/AskAiAgain'
 import { AutonomyLine } from '@/components/incident/AutonomyLine'
 import { TrajectoryPanel } from '@/components/incident/Trajectory'
 import { CloseIncidentButton, VerificationPanel } from '@/components/incident/Verification'
@@ -366,6 +367,9 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
               adapter={att.ai.adapter}
               fallback={fallback}
               unknowns={att.ai.unknowns}
+              action={<AskAiAgain inc={inc} />}
+              reviewRequested={att.ai.review_requested === true}
+              disagreements={att.ai.disagreements}
               extra={
                 <p className="mt-1 type-sm text-muted">
                   Intent: <span className="font-mono text-fg">{att.ai.intent}</span>

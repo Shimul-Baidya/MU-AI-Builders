@@ -714,7 +714,7 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
       version: 'mock',
       api: 'ok',
       store: { adapter: 'sessionStorage', ok: true },
-      reasoning: { configured: 'rules', active: 'rules' },
+      reasoning: { configured: 'rules', active: 'rules', breaker: 'closed' },
       reading: state.config.reading,
       incidents: state.incidents.size,
     })
@@ -788,6 +788,13 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
             return verify(inc, body as { actor?: string })
           case 'closure':
             return closure(inc, body as ClosureRequest)
+          case 'explain': {
+            const ai = inc.attribution.ai
+            if (!ai) return err(409, 'INVALID_TRANSITION', 'no attribution to explain', { current_status: inc.status })
+            append(inc.id, { ts: nowIso(), type: 'agent_step', actor: 'sardar', role: 'agent', reason: `explain: ${ai.adapter} (simulated, no model called)` })
+            save()
+            return ok(ai)
+          }
           case 'resume':
             return resume(inc, body as { actor?: string; role?: string; rationale?: string })
         }

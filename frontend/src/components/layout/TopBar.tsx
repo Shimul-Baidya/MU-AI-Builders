@@ -76,7 +76,7 @@ function HealthDot() {
 
 function StatusBadges() {
   const ready = useReadiness()
-  const { fallback, configured, active } = useReasoningFallback()
+  const { fallback, configured, active, breaker } = useReasoningFallback()
   const { role } = useOps()
   const notReady = ready.data && ready.data.status !== 'ready'
   const badge = (cls: string, text: string, title: string) => (
@@ -87,7 +87,9 @@ function StatusBadges() {
   return (
     <>
       {notReady && badge('border-crit text-crit', 'DEGRADED', `GET /readyz: ${JSON.stringify(ready.data)}`)}
-      {fallback && badge('border-warn text-warn', 'LLM FALLBACK · RULES', `reasoning configured ${configured}, active ${active}`)}
+      {fallback && badge('border-warn text-warn', 'LLM FALLBACK · RULES', `reasoning configured ${configured}, active ${active}${breaker ? `, breaker ${breaker}` : ''}`)}
+      {breaker === 'open' && badge('border-warn text-warn', 'LLM BREAKER OPEN', 'Too many model failures: the rules adapter answers until the breaker half-opens')}
+      {breaker === 'half_open' && badge('border-line-strong text-muted', 'LLM BREAKER HALF-OPEN', 'Trying the model again with one call')}
       {isReadOnly(role) && badge('border-line-strong text-muted', 'READ-ONLY', 'Eng manager: view only')}
     </>
   )
