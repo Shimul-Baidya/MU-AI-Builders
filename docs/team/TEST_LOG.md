@@ -171,6 +171,26 @@ Marks: ✓ as expected · ✗ wrong or missing (Issue filed) · ~ differs from t
 | D | SEV-1 NEEDS_REVIEW; 4 % / 12 % amplification 3, load 1.08; Gemini blamed the retries, rules call them contributing → `ai_disagreement`, human review; **the page shows no AI note at all on D**; burn card truncates "40.0× / 40…." | ✗ | #62 |
 | Server errors | none (no 5xx) | ✓ | |
 
+## A–H walk-through, session 4 (5 Dec, 00:46–00:57, rules adapter)
+
+`main` @ `7333baa`, separate backend :8011 and UI :5193, Edge via Playwright, no LLM key. Full record: EVIDENCE EV-15.
+
+| Case | Expected | Observed | ✓/✗ | Issue |
+|---|---|---|---|---|
+| A | held for a recent human change; approve → execute once → verify → close | `RECENT_HUMAN_CHANGE`; approved; re-submit "no side effect"; yes / yes; RESOLVED, 1.64 % | ✓ | |
+| B | canary excluded, no page; fix the canary; symptom may persist | 0.70 %, 7×, SEV-2; `abort_canary` after approval; cause removed, symptom persists, Close disabled | ✓ | |
+| B wording | ruled-out reason matches the numbers | "stable traffic is inside its objective" while the stable SLI is 99.30 % | ✗ | #65 |
+| C | rate-limited excluded, no page; revert held (human, 25 min) | 0.50 %, 5×; execute refused `RECENT_HUMAN_CHANGE` | ✓ | |
+| C reject | a rejected action is no longer offered | still HELD with Approve/Execute; can be approved again; incident NEEDS_REVIEW with ACT-2 pending | ✗ | #64 |
+| D | insufficient evidence → review, with what is missing | UNATTRIBUTED, NEEDS_REVIEW, missing evidence and a question; retries contributing; amplification 3.0× | ✓ | |
+| E | one pod, quarantine needs approval | SEV-2, pod named; `APPROVAL_REQUIRED`; quarantine → yes / yes → RESOLVED | ✓ | |
+| F | held by recent human + emergency | both hold; execute refused (tanvir.ahmed, 22 min) | ✓ | |
+| G | direct fix refused; Git path with approval | `SELF_HEAL_CONFLICT`; resume → PR executed → saga → verify → close; **no approval** | ✗ | #54 |
+| H | escalated, no loop | 657×, ESCALATED, only `escalate` | ✓ | |
+| Lab rephrase | `EMERGENCY-` in the commit adds EmergencyGuard | works with the record id `CFG-014`; the sha the hint offers → 404 `UNKNOWN_REFERENCE` | ✗ | #66 |
+| Take over | stops the agent, recorded | `NOT_IMPLEMENTED` (agent loop not built) | — | T3-S2 |
+| Gemini latency | under the 8 s limit | flash 21.7 s, flash-lite 1.5 s for a one-word prompt (00:14) | ✗ | README limitation |
+
 ## Part II (from T3-SH1)
 
 | Check | Expected | Observed | ✓/✗ | Issue |
