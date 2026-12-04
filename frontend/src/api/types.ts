@@ -237,6 +237,31 @@ export interface PipelineStage {
   reason?: string
 }
 
+/** GET /revisions: one config change (git, gitops, k8s audit, flags). */
+export interface Revision {
+  id: string
+  object: string
+  field: string
+  old: string
+  new: string
+  sha?: string
+  author?: string
+  source: string
+  committed_at?: string
+  message?: string
+  [k: string]: unknown
+}
+
+/** GET /config/agent (config/agent.yaml). */
+export interface AgentConfig {
+  reasoning?: { adapter?: string; llm?: Record<string, unknown>; breaker?: { failure_threshold?: number; reset_after_seconds?: number } }
+  autonomy?: { default?: string; per_action?: Record<string, string>; kill_switch?: boolean }
+  tools?: Record<string, string[]>
+  budgets?: Record<string, number>
+  approvals?: { timeout_minutes?: number; on_timeout?: string }
+  [k: string]: unknown
+}
+
 /** GET /readyz */
 export interface Readiness {
   status: string

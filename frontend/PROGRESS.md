@@ -3,7 +3,7 @@
 Branch: `frontend` (merged into `main` only by PR at checkpoints). Issues: label `ziad`, #1–#10.
 Visual rules: `docs/FRONTEND_DESIGN.md`. API contract: MASTER_PLAN §4.5 / §6.1.
 
-_Last updated: 4 Dec 15:25 BST (before CP1)._
+_Last updated: 4 Dec 18:20 BST. CP2 work is on branch `frontend-cp2` until CP1 is over, then merged into `frontend`._
 
 ## Run it
 
@@ -28,8 +28,16 @@ npm run dev            # http://localhost:5173
 | T2-Z2 Role gating + 409 toasts | #6 | 🟡 Gating and error toasts done; to re-check against the real 409s |
 | T3-Z1 Trajectory, autonomy, Saga timeline | #7 | Later |
 | T3-Z2 SLO Lab charts (72 h) | #8 | Later |
-| T4-Z1 Platform, Learn, polish | #9 | Later |
+| T4-Z1 Platform, Learn, polish | #9 | 🟡 Platform, Services and Changes pages live on the real API (`frontend-cp2`). Learn waits for `/calibration` |
 | T4-Z2 Demo script | #10 | Draft exists for CP1 |
+
+## Added for CP2 (branch `frontend-cp2`)
+
+- Incident page: 8-stage pipeline stepper (where the chain stopped and why), blast-radius path users → affected services → cause with source counters.
+- Top bar: DEGRADED (from `/readyz`), LLM FALLBACK · RULES (when `/platform/status` reasoning.active ≠ configured), READ-ONLY for Eng manager. Sardar notes say RULES FALLBACK when the model is down.
+- Eng manager: read-only banner plus an error-budget-by-incident panel on Overview.
+- `READY` actions (every guard passed) are treated as the next decision: G shows "roll_back refused by SelfHealOwnershipGuard; alternative open_revert_pr allowed".
+- New pages on real endpoints: **Changes** (`/revisions`, linked to the incidents that blamed each change), **Platform** (`/readyz`, `/platform/status`, `/config/agent`: autonomy per action, budgets, tool allowlist), **Services** (edge-path lanes, where errors are seen vs where the cause is).
 
 ## What works now (on mocks)
 

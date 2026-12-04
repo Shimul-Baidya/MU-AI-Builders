@@ -573,6 +573,33 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
     })
   if (method === 'GET' && path === '/services') return ok(SERVICES)
   if (method === 'GET' && path === '/alerts') return ok([])
+  if (method === 'GET' && path === '/revisions') {
+    const object = new URLSearchParams(rawPath.split('?')[1] ?? '').get('object')
+    const seen = new Map<string, unknown>()
+    for (const inc of state.incidents.values())
+      for (const c of inc.candidates)
+        if (c.change.source !== 'k8s_status' && (!object || c.object === object))
+          seen.set(`${c.object}|${c.change.sha ?? c.id}|${c.new}`, {
+            id: c.evidence.find((e) => e.startsWith('CFG-')) ?? c.id,
+            object: c.object,
+            field: c.field,
+            old: c.old,
+            new: c.new,
+            sha: c.change.sha,
+            author: c.change.author,
+            source: c.change.source,
+            committed_at: c.change.committed_at,
+          })
+    return ok([...seen.values()])
+  }
+  if (method === 'GET' && path === '/config/agent')
+    return ok({
+      reasoning: { adapter: 'rules', breaker: { failure_threshold: 3, reset_after_seconds: 60 } },
+      autonomy: { default: state.autonomy, per_action: { retry_with_backoff: 'L3', open_revert_pr: 'L1', roll_back: 'L2', quarantine: 'L2', abort_canary: 'L2' }, kill_switch: state.killSwitch },
+      tools: { read: ['query_metrics', 'query_logs', 'get_trace', 'list_changes'], propose: ['propose_attribution', 'propose_plan'], write: ['open_revert_pr'] },
+      budgets: { max_agent_steps: 12, max_tool_calls: 30 },
+      approvals: { timeout_minutes: 10, on_timeout: 'escalate' },
+    })
 
   if (path === '/config/slo') {
     if (method === 'GET') return ok(state.config)

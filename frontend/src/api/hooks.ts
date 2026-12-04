@@ -7,8 +7,10 @@ import type {
   AttributionDecisionRequest,
   ClosureRequest,
   HistoryEvent,
+  AgentConfig,
   PlatformStatus,
   Readiness,
+  Revision,
   Incident,
   IncidentListItem,
   ReplayRequest,
@@ -81,6 +83,18 @@ export function useHealth() {
     queryFn: () => api.get<{ status?: string }>('/healthz'),
     refetchInterval: 5000,
   })
+}
+
+export function useRevisions(object?: string) {
+  return useQuery({
+    queryKey: ['revisions', object ?? ''],
+    queryFn: async () => unwrapList<Revision>(await api.get(`/revisions${object ? `?object=${encodeURIComponent(object)}` : ''}`)),
+    refetchInterval: 30000,
+  })
+}
+
+export function useAgentConfig() {
+  return useQuery({ queryKey: ['config', 'agent'], queryFn: () => api.get<AgentConfig>('/config/agent'), refetchInterval: 10000 })
 }
 
 /** /readyz answers 503 when the store, worker or a breaker is not ready; treat any error as not ready. */
