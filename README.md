@@ -9,7 +9,7 @@ At 02:05 payments fail at 14.2 % while every pod is green. The platform answers 
 
 **The Sardar runs the work; the Owner makes the big decisions.** Rules decide, the AI explains, a human approves.
 
-> **Status (4 Dec, 23:33 BST, `main` @ `0d5ad6c`).** Scenarios A–H run end to end through the API and the UI: detect → attribute → plan → safety chain → approve → execute → idempotent replay → verify → close, against a **simulated** cluster, with an append-only history that survives a restart. The AI step runs on Gemini with a labelled rules fallback. Not built yet: the agent loop (trajectory, take over, plan edit run on the UI's labelled simulated backend only), Part II (I–R), the 72 h SLO Lab and two APIs behind nginx. See [Known limitations](#known-limitations).
+> **Status (4 Dec, 23:32 BST, `main` @ `0d5ad6c`).** Scenarios A–H run end to end through the API and the UI: detect → attribute → plan → safety chain → approve → execute → idempotent replay → verify → close, against a **simulated** cluster, with an append-only history that survives a restart. The AI step runs on Gemini with a labelled rules fallback. Not built yet: the agent loop (trajectory, take over, plan edit run on the UI's labelled simulated backend only), Part II (I–R), the 72 h SLO Lab and two APIs behind nginx. See [Known limitations](#known-limitations).
 
 ## Contents
 - [Quick start](#quick-start)
@@ -216,7 +216,7 @@ Kolapata Pay and every person, service and record in the fixtures are fictional.
 
 ## Known limitations
 
-As of 4 Dec, 23:33 BST (`main` @ `0d5ad6c`). Each item is tracked as a task or an Issue.
+As of 4 Dec, 23:32 BST (`main` @ `0d5ad6c`). Each item is tracked as a task or an Issue.
 - **Simulated remediation:** there is no real cluster or Git. A simulated cluster holds the live configuration, and recovery after a fix is computed from the same observations, not measured (labelled *simulated* in [docs/EVIDENCE.md](docs/EVIDENCE.md), EV-10). The Git revert runs as simulated saga steps; compensations are not built.
 - **Approvals:** at autonomy L2 an L2 action is ready without approval (#51), and the Git revert PR runs without a recorded approval (#54).
 - **Agent loop (R15, R16):** trajectory replay, take over and plan edit exist in the UI on its labelled simulated backend only; the backend agent loop and the fault adapter (scenario R) are in progress.
