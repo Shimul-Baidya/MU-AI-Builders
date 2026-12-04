@@ -147,11 +147,13 @@ export function useReplay() {
 }
 
 export function useAutonomy() {
-  return useMutation({ mutationFn: (level: string) => api.post('/autonomy', { level }) })
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (level: string) => api.post('/autonomy', { level }), onSuccess: () => qc.invalidateQueries({ queryKey: ['config', 'agent'] }) })
 }
 
 export function useKillSwitch() {
-  return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }) })
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }), onSuccess: () => qc.invalidateQueries({ queryKey: ['config', 'agent'] }) })
 }
 
 /** The pipeline's own identities. Events by them are machine events, whatever role they carry. */

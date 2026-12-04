@@ -1,7 +1,7 @@
 import { Power } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { useAutonomy, useKillSwitch, useReadiness, useReasoningFallback, useSloConfig } from '@/api/hooks'
+import { useAgentConfig, useAutonomy, useKillSwitch, useReadiness, useReasoningFallback, useSloConfig } from '@/api/hooks'
 import { isReadOnly } from '@/lib/roles'
 import { useDataSource } from '@/api/connection'
 import { Button } from '@/components/ui/button'
@@ -131,7 +131,22 @@ function KillSwitch() {
   )
 }
 
+/** Autonomy and kill switch live on the server (config/agent.yaml): show the server's values, not a local default. */
+function useServerAutonomy() {
+  const agent = useAgentConfig()
+  const { setAutonomy, setKillSwitch } = useOps()
+  const level = agent.data?.autonomy?.default
+  const kill = agent.data?.autonomy?.kill_switch
+  useEffect(() => {
+    if (level) setAutonomy(level)
+  }, [level, setAutonomy])
+  useEffect(() => {
+    if (typeof kill === 'boolean') setKillSwitch(kill)
+  }, [kill, setKillSwitch])
+}
+
 export function TopBar() {
+  useServerAutonomy()
   const { role, setRole, autonomy, setAutonomy, killSwitch } = useOps()
   const { source } = useDataSource()
   const cfg = useSloConfig()
