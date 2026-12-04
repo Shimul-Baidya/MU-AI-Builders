@@ -1,5 +1,6 @@
 import { Gauge } from 'lucide-react'
 import type { Incident, PlanAction } from '@/api/types'
+import { isEscalation } from '@/lib/incident'
 import { useOps } from '@/state/ops'
 
 const RANK: Record<string, number> = { L0: 0, L1: 1, L2: 2, L3: 3 }
@@ -8,7 +9,7 @@ const MEANING: Record<string, string> = { L0: 'observe only', L1: 'suggest', L2:
 /** Makes the autonomy rule visible: what the action needs, what is in effect, and what a level change would do. */
 export function AutonomyLine({ inc, action }: { inc: Incident; action: PlanAction }) {
   const { killSwitch } = useOps()
-  if (!['HELD', 'PROPOSED', 'READY', 'APPROVED'].includes(action.state)) return null
+  if (!['HELD', 'PROPOSED', 'READY', 'APPROVED'].includes(action.state) || isEscalation(action)) return null
   const need = String(action.autonomy_required)
   const eff = killSwitch ? 'L0' : inc.agent.takeover ? 'L0' : String(inc.agent.autonomy)
   const others = action.safety.filter((g) => g.result !== 'PASS' && g.guard !== 'AutonomyGuard' && g.guard !== 'ApprovalGuard')

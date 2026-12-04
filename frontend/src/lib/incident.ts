@@ -1,4 +1,4 @@
-import type { Incident, IncidentListItem, PipelineStage, Service } from '@/api/types'
+import type { Incident, IncidentListItem, PipelineStage, PlanAction, Service } from '@/api/types'
 
 const SEV_RANK: Record<string, number> = { 'SEV-1': 0, 'SEV-2': 1, UNATTRIBUTED: 2, 'SEV-3': 3 }
 
@@ -24,6 +24,12 @@ export function ownerOf(objectRef: string | undefined, services: Service[] | und
 }
 
 /** The action the operator acts on next: approved (to execute), then held/proposed, then the last executed. */
+/** An `escalate` step hands the incident to a human: it is not an automatic fix. Matched on the action label, not on an ID. */
+export const isEscalation = (a: PlanAction | undefined) => a?.action === 'escalate'
+
+/** Why nothing automatic is safe: the plan's first rejected alternative, if the backend gave one. */
+export const noSafeFixReason = (inc: Incident) => inc.plan?.rejected?.[0]?.why
+
 export function nextAction(inc: Incident) {
   const actions = inc.plan?.actions ?? []
   return (
@@ -47,7 +53,7 @@ export function primaryStep(inc: Incident): PrimaryStep {
   if (isRecovered(inc)) return { kind: 'close' }
   if (inc.status === 'VERIFYING' && inc.verification.symptom_resolved == null) return { kind: 'verify' }
   const a = nextAction(inc)
-  if (!a) return null
+  if (!a || isEscalation(a)) return null
   if (a.state === 'APPROVED') return { kind: 'execute', actionId: a.id }
   if (PENDING.has(a.state) && !a.safety.some((g) => g.result === 'REFUSE')) {
     const holds = a.safety.some((g) => g.result === 'HOLD')
@@ -92,7 +98,11 @@ export function pipelineOf(inc: Incident): PipelineStage[] {
     return out
   }
   push('Decide', inc.plan ? 'done' : 'current', inc.plan ? `${actions.length} step plan` : 'building plan')
-  if (executed) push('Remediate', 'done', actions.find((a) => a.state === 'EXECUTED')!.action)
+  const fixes = actions.filter((a) => !isEscalation(a))
+  if (actions.length && !fixes.some((a) => a.state === 'EXECUTED' || a.state === 'APPROVED' || PENDING.has(a.state)) && actions.some(isEscalation)) {
+    const why = noSafeFixReason(inc)
+    push('Remediate', 'stopped', `no safe automatic fix · escalated to a human${why ? ` (${why})` : ''}`)
+  } else if (executed) push('Remediate', 'done', actions.find((a) => a.state === 'EXECUTED')!.action)
   else if (refused && !held) push('Remediate', 'stopped', `refused by ${refused.safety.find((g) => g.result === 'REFUSE')!.guard}`)
   else if (held?.state === 'APPROVED') push('Remediate', 'current', `${held.action} approved, ready to execute`)
   else if (held && !held.safety.some((g) => g.result === 'HOLD'))

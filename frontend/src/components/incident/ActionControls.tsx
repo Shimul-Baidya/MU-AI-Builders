@@ -10,7 +10,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { Label, Textarea } from '@/components/ui/input'
 import { bstTime } from '@/lib/format'
 import { argsHash, canonicalJson } from '@/lib/hash'
-import type { PrimaryStep } from '@/lib/incident'
+import { isEscalation, type PrimaryStep } from '@/lib/incident'
 import { canApprove, canOperate } from '@/lib/roles'
 import { PlanEditDialog } from './PlanEditDialog'
 import { useOps } from '@/state/ops'
@@ -62,7 +62,8 @@ export function ActionControls({ inc, action, primary }: Props) {
   const operateGate = canOperate(role)
   const refused = isRefused(action)
   const decidable = (action.state === 'HELD' || action.state === 'PROPOSED') && !refused
-  const done = action.state === 'EXECUTED' || action.state === 'REJECTED'
+  const handedOver = isEscalation(action) && inc.status === 'ESCALATED'
+  const done = action.state === 'EXECUTED' || action.state === 'REJECTED' || handedOver
   const isPrimary = (kind: 'approve' | 'execute') => primary != null && 'actionId' in primary && primary.kind === kind && primary.actionId === action.id
 
   const run = async () => {
@@ -120,7 +121,8 @@ export function ActionControls({ inc, action, primary }: Props) {
           </Button>
         )}
       </div>
-      {hash && (
+      {handedOver && <div className="type-sm text-muted">Already escalated: a human owns this incident. Nothing for the agent to execute.</div>}
+      {hash && !handedOver && (
         <div className="type-sm text-faint font-mono break-all">
           idempotency_key {idempotencyKey(inc, action, hash)}
         </div>

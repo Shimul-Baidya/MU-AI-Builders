@@ -30,7 +30,7 @@ import { isReadOnly } from '@/lib/roles'
 import { useOps } from '@/state/ops'
 import { Timeline } from '@/components/ops/Timeline'
 import { bstTime, burn, count, pct, pctValue } from '@/lib/format'
-import { chosenCandidate, nextAction, ownerOf, pipelineOf, primaryStep } from '@/lib/incident'
+import { chosenCandidate, isEscalation, nextAction, noSafeFixReason, ownerOf, pipelineOf, primaryStep } from '@/lib/incident'
 
 export function IncidentCommanderPage() {
   const { id } = useParams()
@@ -231,9 +231,12 @@ function DecisionsPanel({ inc, ownerTeam, ownerService }: { inc: Incident; owner
   // ApprovalGuard holding is the consequence of the other holds; name it alone only if nothing else holds.
   const holdNames = holds.length > 1 ? holds.filter((g) => g !== 'ApprovalGuard') : holds
   const approvedBy = action?.safety.find((g) => g.guard === 'ApprovalGuard' && g.result === 'PASS')?.reason
+  const why = noSafeFixReason(inc)
   const d3 = !action
     ? { tone: 'neutral' as const, text: 'No plan yet' }
-    : inc.status === 'RESOLVED'
+    : isEscalation(action)
+      ? { tone: 'crit' as const, text: `No · escalated to a human; no safe automatic fix${why ? ` (${why})` : ''}` }
+      : inc.status === 'RESOLVED'
       ? { tone: 'ok' as const, text: `Resolved · ${action.action} executed and verified` }
       : action.state === 'EXECUTED'
         ? { tone: 'ok' as const, text: `Executed · ${action.action}${inc.verification.symptom_resolved == null ? '; verification pending' : inc.verification.symptom_resolved ? '; verified' : '; symptom persists'}` }
