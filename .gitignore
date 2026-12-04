@@ -1,0 +1,33 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+sim/
+
+# organisers' generated artefacts
+fixtures/verbose/
+*.om
+tsdb-*/
+
+# frontend
+node_modules/
+frontend/dist/
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/

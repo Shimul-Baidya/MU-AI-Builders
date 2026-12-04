@@ -1,0 +1,13 @@
+# Port -> adapter selection (Section 19). Swapping one port is a configuration change only.
+# The Reasoning adapter is selected in config/agent.yaml (reasoning.adapter).
+fixtures_dir: fixtures
+
+ports:
+  metrics_query: fixtures       # fixtures | prometheus
+  log_query: fixtures           # fixtures | loki
+  trace_query: fixtures         # fixtures | tempo
+  change_event: fixtures        # fixtures | git
+  remediation: simulated_cluster    # simulated_cluster | git_pr
+  audit_store: sqlite           # path from DATABASE_URL in .env
+  notification: console         # console | in_app
+  clock: scenario               # scenario (fixture decision time) | system
