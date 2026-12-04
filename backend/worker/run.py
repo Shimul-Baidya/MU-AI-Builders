@@ -31,7 +31,9 @@ def name() -> str:
 
 def tick(worker: str) -> int:
     """One pass: dispatch what is queued and beat. Returns how many actions were applied."""
-    return main.dispatch_pending(worker)
+    applied = main.dispatch_pending(worker)
+    main.housekeeping()  # approval timeouts escalate, never auto-approve
+    return applied
 
 
 def run(once: bool = False) -> None:
