@@ -27,7 +27,8 @@ with two instances, because a claim is atomic and the effect is recorded once.
 Environment variables (all optional): `DB_PATH` or `DATABASE_URL=sqlite:///...` (default `../data/ops.db`),
 `CONFIG_DIR` (default `../config`), `FIXTURES_DIR` (default `../fixtures`), `ALLOWED_FIXTURE_ROOTS`
 (extra directories that `POST /replays {fixtures_dir}` may read), `CORS_ORIGINS`, `INSTANCE_ID`, `DISPATCH_INLINE`
-(`0` = a separate worker dispatches), `WORKER_ID`. The model provider is read from the repo-root `.env`
+(`0` = a separate worker dispatches), `WORKER_ID`, `SQLITE_BUSY_TIMEOUT_MS` (default 10000: how long a write
+waits for the shared store's lock before it is refused). The model provider is read from the repo-root `.env`
 (`LLM_ENDPOINT`, `LLM_MODEL`, `LLM_API_KEY`; only `LLM_*` keys are read); without a key the rules adapter
 answers, labelled `rules (fallback: LLM not configured in .env)`. Tests always run without a key.
 
@@ -90,7 +91,8 @@ skips into failures. The decision chain (`test_chain.py`) and autonomy checks (`
 `POST /kill-switch {on}`, and per incident `POST /incidents/{id}/attribution | approvals | actions | verification |
 closure | resume | explain`, `GET /incidents/{id}/cluster`. Errors: `{"error": CODE, "message": text, "detail": {...}}`;
 409 codes: APPROVAL_REQUIRED, RECENT_HUMAN_CHANGE, SELF_HEAL_CONFLICT, KILL_SWITCH_ON, INVALID_TRANSITION,
-VERIFICATION_REQUIRED, NOTHING_TO_CONFIRM; 403 FORBIDDEN_ROLE; 404 UNKNOWN_REFERENCE. Every response carries
+VERIFICATION_REQUIRED, NOTHING_TO_CONFIRM; 403 FORBIDDEN_ROLE; 404 UNKNOWN_REFERENCE; 503 STORE_UNAVAILABLE
+(fail-closed: the store cannot be written, so nothing is executed or queued; `/readyz` is 503 too). Every response carries
 `x-served-by: <instance>`.
 
 ## Not built yet (honest list)
