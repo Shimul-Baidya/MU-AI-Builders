@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react'
 import type { Indicator } from '@/api/types'
 import { bstTime, burn } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -36,6 +37,12 @@ export function BurnLadderTable({ indicator }: { indicator: Indicator }) {
                     <TierChip state={t.state} />
                     {t.projected_fire_at && (
                       <span className="type-sm text-warn font-mono">fires {bstTime(t.projected_fire_at)} if sustained</span>
+                    )}
+                    {t.assumption && (
+                      <span className="type-sm text-faint inline-flex items-center gap-1" title={t.assumption}>
+                        <Info className="size-3 shrink-0" />
+                        {t.assumption.length > 48 ? `${t.assumption.slice(0, 46)}…` : t.assumption}
+                      </span>
                     )}
                   </div>
                 </Td>

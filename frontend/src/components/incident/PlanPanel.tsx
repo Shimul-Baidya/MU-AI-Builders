@@ -48,6 +48,11 @@ export function PlanPanel({ inc, primary }: { inc: Incident; primary: PrimarySte
                     <Badge>
                       autonomy <span className="font-mono">{a.autonomy_required}</span>
                     </Badge>
+                    {a.channel && (
+                      <Badge title={a.channel === 'git' ? 'Through a Git pull request: the GitOps controller syncs it' : 'Applied directly to the live object'}>
+                        channel <span className="font-mono">{a.channel}</span>
+                      </Badge>
+                    )}
                   </div>
                   {a.safety.length > 0 && <GuardChain safety={a.safety} />}
                   <ActionControls inc={inc} action={a} primary={primary} />

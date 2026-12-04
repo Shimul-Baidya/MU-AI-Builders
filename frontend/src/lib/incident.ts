@@ -1,4 +1,4 @@
-import type { Incident, IncidentListItem, Service } from '@/api/types'
+import type { Incident, IncidentListItem, PipelineStage, Service } from '@/api/types'
 
 const SEV_RANK: Record<string, number> = { 'SEV-1': 0, 'SEV-2': 1, UNATTRIBUTED: 2, 'SEV-3': 3 }
 
@@ -28,11 +28,14 @@ export function nextAction(inc: Incident) {
   const actions = inc.plan?.actions ?? []
   return (
     actions.find((a) => a.state === 'APPROVED') ??
-    actions.find((a) => (a.state === 'HELD' || a.state === 'PROPOSED') && !a.safety.some((g) => g.result === 'REFUSE')) ??
+    actions.find((a) => PENDING.has(a.state) && !a.safety.some((g) => g.result === 'REFUSE')) ??
     actions.find((a) => a.state === 'EXECUTED') ??
     actions[0]
   )
 }
+
+/** Action states that still wait for a decision (READY = every guard passed, PROPOSED/HELD = not yet). */
+const PENDING = new Set(['HELD', 'PROPOSED', 'READY'])
 
 export const isRecovered = (inc: Incident) => inc.verification.cause_removed === true && inc.verification.symptom_resolved === true
 
@@ -46,7 +49,7 @@ export function primaryStep(inc: Incident): PrimaryStep {
   const a = nextAction(inc)
   if (!a) return null
   if (a.state === 'APPROVED') return { kind: 'execute', actionId: a.id }
-  if ((a.state === 'HELD' || a.state === 'PROPOSED') && !a.safety.some((g) => g.result === 'REFUSE')) {
+  if (PENDING.has(a.state) && !a.safety.some((g) => g.result === 'REFUSE')) {
     const holds = a.safety.some((g) => g.result === 'HOLD')
     return { kind: holds ? 'approve' : 'execute', actionId: a.id }
   }
@@ -55,4 +58,54 @@ export function primaryStep(inc: Incident): PrimaryStep {
 
 export function tier1(i: IncidentListItem) {
   return i.indicator?.ladder.find((t) => t.tier === 1)
+}
+
+export const STAGES = ['Collect', 'Observe', 'Correlate', 'Attribute', 'Decide', 'Remediate', 'Verify', 'Learn'] as const
+
+/**
+ * The 8-stage chain (statement §6) for one incident. Uses the API's `pipeline` when it sends one;
+ * otherwise derives each stage from the view's content (never from IDs or scenario letters).
+ */
+export function pipelineOf(inc: Incident): PipelineStage[] {
+  if (inc.pipeline?.length) return inc.pipeline
+  const ind = inc.indicator
+  const att = inc.attribution
+  const actions = inc.plan?.actions ?? []
+  const firing = ind.ladder.some((t) => t.state === 'FIRING' || t.state === 'PROJECTED')
+  const executed = actions.some((a) => a.state === 'EXECUTED')
+  const refused = actions.find((a) => a.safety.some((g) => g.result === 'REFUSE'))
+  const held = actions.find((a) => (a.state === 'APPROVED' || PENDING.has(a.state)) && !a.safety.some((g) => g.result === 'REFUSE'))
+  const v = inc.verification
+  const out: PipelineStage[] = []
+  const push = (stage: string, state: PipelineStage['state'], reason?: string) => out.push({ stage, state, reason })
+
+  push('Collect', 'done', `${ind.raw.total.toLocaleString('en-US')} requests`)
+  push('Observe', 'done', firing ? `${inc.severity.level} · burn ${Math.round(ind.single_window.burn * 10) / 10}×` : `no page · ${inc.severity.level}`)
+  const correlated = inc.candidates.length + inc.ruled_out.length
+  push('Correlate', correlated ? 'done' : 'stopped', correlated ? `${correlated} ${correlated === 1 ? 'hypothesis' : 'hypotheses'}` : 'no candidate change found')
+  if (att.state === 'NEEDS_REVIEW' || !att.candidate_id) {
+    push('Attribute', 'stopped', att.human.decision === 'decline' ? 'declined by the Owner' : att.missing_evidence?.length ? `insufficient evidence (${att.missing_evidence.length} missing)` : 'needs review')
+  } else push('Attribute', 'done', att.human.decision === 'confirm' ? 'confirmed by the Owner' : att.human.decision === 'correct' ? 'corrected by the Owner' : 'cause named')
+  const stoppedEarly = out.some((s) => s.state === 'stopped')
+  if (stoppedEarly) {
+    for (const s of STAGES.slice(out.length)) push(s, 'pending')
+    return out
+  }
+  push('Decide', inc.plan ? 'done' : 'current', inc.plan ? `${actions.length} step plan` : 'building plan')
+  if (executed) push('Remediate', 'done', actions.find((a) => a.state === 'EXECUTED')!.action)
+  else if (refused && !held) push('Remediate', 'stopped', `refused by ${refused.safety.find((g) => g.result === 'REFUSE')!.guard}`)
+  else if (held?.state === 'APPROVED') push('Remediate', 'current', `${held.action} approved, ready to execute`)
+  else if (held && !held.safety.some((g) => g.result === 'HOLD'))
+    push('Remediate', 'current', `${refused ? `${refused.action} refused by ${refused.safety.find((g) => g.result === 'REFUSE')!.guard}; ` : ''}${held.action} passes every guard`)
+  else if (held) {
+    const holds = held.safety.filter((g) => g.result === 'HOLD' && g.guard !== 'ApprovalGuard').map((g) => g.guard).join(', ') || 'approval'
+    const refusedBy = refused && refused !== held ? `${refused.action} refused by ${refused.safety.find((g) => g.result === 'REFUSE')!.guard}; ` : ''
+    push('Remediate', 'current', `${refusedBy}${held.action} held for Owner: ${holds}`)
+  }
+  else push('Remediate', inc.status === 'ESCALATED' ? 'stopped' : 'pending', inc.status === 'ESCALATED' ? 'escalated to a human' : undefined)
+  if (v.symptom_resolved === true && v.cause_removed === true) push('Verify', 'done', 'cause removed · symptom resolved')
+  else if (v.symptom_resolved === false || v.cause_removed === false) push('Verify', 'stopped', `cause ${v.cause_removed ? 'removed' : 'not removed'} · symptom ${v.symptom_resolved ? 'resolved' : 'persists'}`)
+  else push('Verify', inc.status === 'VERIFYING' ? 'current' : 'pending', inc.status === 'VERIFYING' ? 'run verification' : undefined)
+  push('Learn', inc.status === 'RESOLVED' ? 'done' : 'pending', inc.status === 'RESOLVED' ? 'closed by a human' : undefined)
+  return out
 }

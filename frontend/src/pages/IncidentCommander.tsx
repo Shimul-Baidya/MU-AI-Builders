@@ -1,6 +1,6 @@
 import { CircleHelp } from 'lucide-react'
 import { Link, useParams } from 'react-router'
-import { useHistory, useIncident, useServices } from '@/api/hooks'
+import { useHistory, useIncident, useReasoningFallback, useServices } from '@/api/hooks'
 import { ApiError } from '@/api/client'
 import type { Incident, PlanAction } from '@/api/types'
 import { Page } from '@/components/layout/Page'
@@ -20,10 +20,14 @@ import { ActionControls, ActionStateChip } from '@/components/incident/ActionCon
 import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
 import { PlanPanel } from '@/components/incident/PlanPanel'
 import { CloseIncidentButton, VerificationPanel } from '@/components/incident/Verification'
+import { BlastGraph, type BlastNode } from '@/components/ops/BlastGraph'
+import { PipelineStepper } from '@/components/ops/PipelineStepper'
 import { SagaTimeline } from '@/components/ops/SagaTimeline'
+import { isReadOnly } from '@/lib/roles'
+import { useOps } from '@/state/ops'
 import { Timeline } from '@/components/ops/Timeline'
 import { bstTime, burn, count, pct, pctValue } from '@/lib/format'
-import { chosenCandidate, nextAction, ownerOf, primaryStep } from '@/lib/incident'
+import { chosenCandidate, nextAction, ownerOf, pipelineOf, primaryStep } from '@/lib/incident'
 
 export function IncidentCommanderPage() {
   const { id } = useParams()
@@ -89,6 +93,9 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
         Severity reason: <span className="font-mono text-fg">{inc.severity.reason}</span>
       </p>
 
+      <PipelineStepper stages={pipelineOf(inc)} />
+      <ReadOnlyBanner />
+
       {/* KPI strip */}
       <KPIStrip className="grid-cols-6">
         <KPI label="Edge SLI" value={pct(ind.user_visible.sli)} tone={t1?.state === 'FIRING' ? 'crit' : 'default'} sub={`objective ${pct(ind.objective, 1)}`} />
@@ -123,7 +130,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
             <div className="eyebrow text-[10px] mt-4 mb-1">Error budget</div>
             <BudgetBar inc={inc} />
           </Panel>
-          <BlastPanel inc={inc} />
+          <BlastPanel inc={inc} causeService={owner?.name} />
           <PlanPanel inc={inc} primary={null} />
           {inc.saga.length > 0 && (
             <Panel title="Remediation saga">
@@ -282,6 +289,7 @@ function RecentHistory({ inc }: { inc: Incident }) {
 }
 
 function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
+  const { fallback } = useReasoningFallback()
   const chosen = chosenCandidate(inc)
   const att = inc.attribution
   const declined = !chosen || att.state === 'NEEDS_REVIEW' || inc.severity.level === 'UNATTRIBUTED'
@@ -347,6 +355,7 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
             <AgentNote
               text={att.ai.narrative}
               adapter={att.ai.adapter}
+              fallback={fallback}
               unknowns={att.ai.unknowns}
               extra={
                 <p className="mt-1 type-sm text-muted">
@@ -429,8 +438,29 @@ function BudgetBar({ inc }: { inc: Incident }) {
   )
 }
 
-function BlastPanel({ inc }: { inc: Incident }) {
+/** Eng manager: read-only view; budget first (T2-Z2). */
+function ReadOnlyBanner() {
+  const { role, roleLabel } = useOps()
+  if (!isReadOnly(role)) return null
+  return (
+    <div className="rounded border border-line-strong bg-raised px-3 py-1.5 type-sm text-muted">
+      <span className="font-mono font-semibold text-fg">READ-ONLY</span> · {roleLabel}: you can see impact, budget and history. Decisions are taken by SRE on-call, Platform engineer or the Service owner.
+    </div>
+  )
+}
+
+function BlastPanel({ inc, causeService }: { inc: Incident; causeService?: string }) {
   const b = inc.blast
+  const chosen = chosenCandidate(inc)
+  const svc = inc.indicator.service
+  const nodes: BlastNode[] = [
+    { name: 'Users', role: 'entry', note: `${count(inc.indicator.raw.total)} requests` },
+    ...b.services.map((s): BlastNode => ({ name: s, role: s === svc && causeService && causeService !== svc ? 'victim' : 'affected' })),
+  ]
+  if (chosen && !b.services.includes(causeService ?? chosen.object)) {
+    nodes.push({ name: causeService ?? chosen.object, role: 'cause', note: `${chosen.field.split('.').pop()} ${chosen.old} → ${chosen.new}` })
+  }
+  const counters = Object.entries(b.counters ?? {}).filter(([, v]) => v !== null && typeof v !== 'object')
   const row = (label: string, items: string[]) => (
     <>
       <dt className="text-muted">{label}</dt>
@@ -441,7 +471,8 @@ function BlastPanel({ inc }: { inc: Incident }) {
   )
   return (
     <Panel title="Blast radius">
-      <dl className="grid grid-cols-[150px_1fr] gap-y-1.5 type-sm">
+      <BlastGraph nodes={nodes} />
+      <dl className="mt-3 grid grid-cols-[150px_1fr] gap-y-1.5 type-sm">
         {row('Services', b.services)}
         {row('Routes', b.routes)}
         {row('Pods', b.pods)}
@@ -451,7 +482,25 @@ function BlastPanel({ inc }: { inc: Incident }) {
         <dd className="tnum">{pct(b.internal_rate)}</dd>
         <dt className="text-muted">Amplification</dt>
         <dd className="tnum">{b.amplification == null ? 'none measured' : burn(b.amplification)}</dd>
+        {b.load_amplification != null && (
+          <>
+            <dt className="text-muted">Load amplification</dt>
+            <dd className="tnum">{burn(b.load_amplification)} (total ÷ first attempts)</dd>
+          </>
+        )}
       </dl>
+      {counters.length > 0 && (
+        <div className="mt-2">
+          <div className="eyebrow text-[10px]">Source counters</div>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {counters.map(([k, v]) => (
+              <span key={k} className="font-mono text-[12px] rounded-sm border border-line bg-raised px-1.5">
+                {k} <span className="text-fg">{typeof v === 'number' ? count(v) : String(v)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
     </Panel>
   )
 }

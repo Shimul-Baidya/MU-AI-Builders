@@ -14,8 +14,8 @@ import type { PrimaryStep } from '@/lib/incident'
 import { canApprove, canOperate } from '@/lib/roles'
 import { useOps } from '@/state/ops'
 
-const STATE_TONE: Record<string, Tone> = { HELD: 'human', PROPOSED: 'neutral', APPROVED: 'ok', EXECUTED: 'ok', REFUSED: 'crit', REJECTED: 'crit' }
-const STATE_VERB: Record<string, string> = { HELD: 'Held', PROPOSED: 'Proposed', APPROVED: 'Approved', EXECUTED: 'Executed', REFUSED: 'Refused', REJECTED: 'Rejected' }
+const STATE_TONE: Record<string, Tone> = { READY: 'neutral', HELD: 'human', PROPOSED: 'neutral', APPROVED: 'ok', EXECUTED: 'ok', REFUSED: 'crit', REJECTED: 'crit' }
+const STATE_VERB: Record<string, string> = { READY: 'Ready', HELD: 'Held', PROPOSED: 'Proposed', APPROVED: 'Approved', EXECUTED: 'Executed', REFUSED: 'Refused', REJECTED: 'Rejected' }
 
 export function ActionStateChip({ state }: { state: string }) {
   return <StatusChip tone={STATE_TONE[state] ?? 'neutral'}>{STATE_VERB[state] ?? state}</StatusChip>

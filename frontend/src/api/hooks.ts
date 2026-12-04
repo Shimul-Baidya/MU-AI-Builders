@@ -7,6 +7,10 @@ import type {
   AttributionDecisionRequest,
   ClosureRequest,
   HistoryEvent,
+  AgentConfig,
+  PlatformStatus,
+  Readiness,
+  Revision,
   Incident,
   IncidentListItem,
   ReplayRequest,
@@ -81,6 +85,44 @@ export function useHealth() {
   })
 }
 
+export function useRevisions(object?: string) {
+  return useQuery({
+    queryKey: ['revisions', object ?? ''],
+    queryFn: async () => unwrapList<Revision>(await api.get(`/revisions${object ? `?object=${encodeURIComponent(object)}` : ''}`)),
+    refetchInterval: 30000,
+  })
+}
+
+export function useAgentConfig() {
+  return useQuery({ queryKey: ['config', 'agent'], queryFn: () => api.get<AgentConfig>('/config/agent'), refetchInterval: 10000 })
+}
+
+/** /readyz answers 503 when the store, worker or a breaker is not ready; treat any error as not ready. */
+export function useReadiness() {
+  return useQuery({
+    queryKey: ['readyz'],
+    queryFn: async (): Promise<Readiness> => {
+      try {
+        return await api.get<Readiness>('/readyz')
+      } catch (e) {
+        return { status: 'not_ready', error: e instanceof Error ? e.message : String(e) }
+      }
+    },
+    refetchInterval: 5000,
+  })
+}
+
+export function usePlatformStatus() {
+  return useQuery({ queryKey: ['platform', 'status'], queryFn: () => api.get<PlatformStatus>('/platform/status'), refetchInterval: 5000, retry: false })
+}
+
+/** True when the configured reasoning adapter is not the one answering (LLM breaker open → rules). */
+export function useReasoningFallback() {
+  const st = usePlatformStatus()
+  const r = st.data?.reasoning
+  return { fallback: !!r?.configured && !!r?.active && r.configured !== r.active, configured: r?.configured, active: r?.active }
+}
+
 export function useSloConfig() {
   return useQuery({ queryKey: qk.sloConfig, queryFn: () => api.get<SloConfig>('/config/slo'), refetchInterval: false })
 }
@@ -105,11 +147,13 @@ export function useReplay() {
 }
 
 export function useAutonomy() {
-  return useMutation({ mutationFn: (level: string) => api.post('/autonomy', { level }) })
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (level: string) => api.post('/autonomy', { level }), onSuccess: () => qc.invalidateQueries({ queryKey: ['config', 'agent'] }) })
 }
 
 export function useKillSwitch() {
-  return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }) })
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }), onSuccess: () => qc.invalidateQueries({ queryKey: ['config', 'agent'] }) })
 }
 
 /** The pipeline's own identities. Events by them are machine events, whatever role they carry. */
