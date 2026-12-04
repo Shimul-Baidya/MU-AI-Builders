@@ -59,8 +59,8 @@ export function primaryStep(inc: Incident): PrimaryStep {
   if (!a || isEscalation(a)) return null
   if (a.state === 'APPROVED') return { kind: 'execute', actionId: a.id }
   if (PENDING.has(a.state) && !a.safety.some((g) => g.result === 'REFUSE')) {
-    const holds = a.safety.some((g) => g.result === 'HOLD')
-    return { kind: holds ? 'approve' : 'execute', actionId: a.id }
+    // Every write needs a named human approval before Execute, even with no HOLD (Part II; G flow).
+    return { kind: 'approve', actionId: a.id }
   }
   return null
 }

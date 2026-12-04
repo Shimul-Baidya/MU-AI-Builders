@@ -64,7 +64,7 @@ export function ActionControls({ inc, action, primary }: Props) {
   const approveGate = canApprove(role)
   const operateGate = canOperate(role)
   const refused = isRefused(action)
-  const decidable = (action.state === 'HELD' || action.state === 'PROPOSED') && !refused && !['EXECUTING', 'VERIFYING', 'RESOLVED', 'CLOSED'].includes(inc.status)
+  const decidable = (action.state === 'HELD' || action.state === 'PROPOSED' || action.state === 'READY') && !refused && !['EXECUTING', 'VERIFYING', 'RESOLVED', 'CLOSED'].includes(inc.status)
   const handedOver = isEscalation(action) && inc.status === 'ESCALATED'
   // An escalated incident must be resumed (ESCALATED → PLANNING) before a human tries an allowed alternative.
   const needsResume = inc.status === 'ESCALATED' && !isEscalation(action) && !isRefused(action) && ['HELD', 'PROPOSED', 'READY', 'APPROVED'].includes(action.state)
