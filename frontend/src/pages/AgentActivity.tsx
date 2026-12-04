@@ -6,6 +6,7 @@ import { fetchHistory, qk, useAgentConfig, useAutonomy, useIncidents, useKillSwi
 import type { HistoryEvent, Incident, PlanAction } from '@/api/types'
 import { TrajectoryPanel } from '@/components/incident/Trajectory'
 import { RunAgentButton } from '@/components/incident/RunAgent'
+import { SkillsPanel } from '@/components/incident/Skills'
 import { TakeoverButton } from '@/components/incident/Takeover'
 import { Page } from '@/components/layout/Page'
 import { AiAdapterBadge } from '@/components/ops/AiAdapterBadge'
@@ -257,6 +258,7 @@ export function AgentActivityPage() {
           )}
         </div>
       </div>
+      <SkillsPanel />
     </Page>
   )
 }
