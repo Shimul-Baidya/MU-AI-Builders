@@ -85,6 +85,13 @@ def main() -> int:
         check(status == 200 and again.get("deduplicated") is True,
               f"replay {scenario} again raises no duplicate", again)
 
+    status, skills = call(base, "GET", "/api/skills")
+    if status == 404:
+        print("SKIP the product agent: this backend has no /api/skills")
+    else:
+        listed = skills.get("skills") if isinstance(skills, dict) else None
+        check(status == 200 and bool(listed) and not skills.get("problems"), "the agent's runbooks are loaded", skills)
+
     print("-- refusals (guardrails seen from outside)")
     held = args.held_scenario
     status, first = call(base, "POST", "/api/replays", {"scenario": held})
@@ -97,6 +104,12 @@ def main() -> int:
         status, made = call(base, "POST", "/api/replays", rephrased)
         if check(status == 201, "fresh incident created", made):
             incident = made["incident_ids"][0]
+            if call(base, "GET", "/api/skills")[0] == 200:
+                steps, end = "", time.time() + 30
+                while "propose_" not in steps and time.time() < end:
+                    time.sleep(2)
+                    steps = json.dumps(call(base, "GET", f"/api/incidents/{incident}/trajectory")[1])
+                check("propose_" in steps, "the agent ran by itself and left a trajectory with a proposal", steps)
             view = call(base, "GET", f"/api/incidents/{incident}")[1]
             plan = view.get("plan") or {}
             action = next((a for a in plan.get("actions", [])

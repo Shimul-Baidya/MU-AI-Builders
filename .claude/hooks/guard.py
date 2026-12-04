@@ -21,7 +21,7 @@ BST = timezone(timedelta(hours=6))
 FREEZE = datetime(2026, 12, 5, 8, 0, tzinfo=BST)  # code freeze
 TAG_AT = FREEZE - timedelta(minutes=10)
 WRITE_TOOLS = {"Edit", "Write", "NotebookEdit"}
-FROZEN_PATHS = re.compile(r"(^|/)(backend|frontend|config|stack|scripts|tools|\.github|\.claude)/")
+FROZEN_PATHS = re.compile(r"(^|/)(backend|frontend|config|stack|scripts|tools|skills|\.github|\.claude)/")
 ENV_FILE = re.compile(r"(^|/)\.env(\.(?!example$)[\w.-]+)?$")
 
 SHELL_RULES = [
