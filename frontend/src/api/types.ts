@@ -440,6 +440,12 @@ export interface TrajectoryStep {
   ts: string
   kind: 'tool' | 'model' | 'human' | string
   tool: string
+  /** Agent crew role (planner, investigator, critic…), runbook skill and adapter that produced the step. */
+  role?: string | null
+  skill?: string | null
+  adapter?: string | null
+  model?: string | null
+  summary?: string | null
   args?: Record<string, unknown>
   result?: string
   evidence?: string[]

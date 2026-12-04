@@ -32,6 +32,16 @@ export function PlanPanel({ inc, primary }: { inc: Incident; primary: PrimarySte
                   <span className="font-mono text-[11px] text-faint w-14 shrink-0">ladder {a.ladder_level}</span>
                   <span className="font-mono text-[13px] font-semibold">{a.action}</span>
                   <span className="font-mono text-[11px] text-faint">{a.id}</span>
+                  {skillName((a as { skill?: unknown }).skill) && (
+                    <span className="font-mono text-[11px] text-agent" title={skillTitle((a as { skill?: unknown }).skill)}>
+                      skill:{skillName((a as { skill?: unknown }).skill)}
+                    </span>
+                  )}
+                  {(a as { edited?: unknown }).edited ? (
+                    <span className="rounded-sm border border-human px-1 font-mono text-[11px] text-human" title={typeof (a as { edited?: unknown }).edited === 'object' ? JSON.stringify((a as { edited?: unknown }).edited) : 'edited by an operator'}>
+                      edited by operator
+                    </span>
+                  ) : null}
                   <span className="ml-auto">
                     <ActionStateChip state={a.state} />
                   </span>
@@ -75,4 +85,15 @@ export function PlanPanel({ inc, primary }: { inc: Incident; primary: PrimarySte
       )}
     </Panel>
   )
+}
+
+/** A plan action's runbook: the backend sends {name, description, path, approvers, verify} (or just a name). */
+function skillName(v: unknown): string | undefined {
+  if (!v) return undefined
+  return typeof v === 'string' ? v : typeof v === 'object' && 'name' in v ? String((v as { name: unknown }).name) : undefined
+}
+function skillTitle(v: unknown): string {
+  if (!v || typeof v !== 'object') return 'runbook (skills/*/SKILL.md) this action follows'
+  const o = v as { description?: string; approvers?: string[]; path?: string }
+  return [o.description, o.approvers?.length ? `approvers: ${o.approvers.join(', ')}` : '', o.path].filter(Boolean).join('\n')
 }

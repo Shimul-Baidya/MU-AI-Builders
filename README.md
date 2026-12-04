@@ -9,7 +9,7 @@ At 02:05 payments fail at 14.2 % while every pod is green. The platform answers 
 
 **The Sardar runs the work; the Owner makes the big decisions.** Rules decide, the AI explains, a human approves.
 
-> **Status (5 Dec, 02:30 BST, `main` @ `7333baa`).** Scenarios A–H run end to end through the API and the UI: detect → attribute → plan → safety chain → approve → execute → idempotent replay → verify → close, against a **simulated** cluster, with an append-only history that survives a restart. The AI step runs on Gemini with a labelled rules fallback. Two API instances and a separate worker run behind nginx (kill tests in EVIDENCE EV-12). Not built yet: the agent loop (trajectory, take over, plan edit run on the UI's labelled simulated backend only), Part II (I–R) and the 72 h SLO Lab. See [Known limitations](#known-limitations).
+> **Status (5 Dec, 05:45 BST, `main` @ `fc7152d`).** Scenarios A–H run end to end through the API and the UI: detect → attribute → plan → safety chain → approve → execute → idempotent replay → verify → close, against a **simulated** cluster, with an append-only history that survives a restart. The AI step runs on Gemini with a labelled rules fallback. Two API instances and a separate worker run behind nginx (kill tests in EVIDENCE EV-12). The agent loop runs on the backend: every step passes five guardrail layers (input, output, tool, policy, budget) under seven SKILL.md runbooks, with kill switch, take over, plan edit and approval timeout; the six Section 20 checks are observed in EV-16. Part II fixtures (I–R) are read and replayed. Not built yet: N's latency SLI, live telemetry adapters and a real Git revert. See [Known limitations](#known-limitations).
 
 ## Contents
 - [Quick start](#quick-start)
@@ -160,7 +160,7 @@ From `backend/`, with the virtual environment above:
 | `../scripts/new_seed_check.sh 7` | Regenerates the fixtures with seed 7 and runs the acceptance suite on them. It uses `backend/.venv`'s Python and warns if the chosen Python cannot import FastAPI (the API checks would only skip). On Windows run it from Git Bash |
 | `STRICT_ACCEPTANCE=1 pytest tests/acceptance -q` | A check for a feature not built yet fails instead of skipping |
 
-Results on `main` @ `bdbbdf2` (4 Dec 23:30; `0d5ad6c` adds only stack files and docs): **361 passed, 36 skipped, 1 expected failure** (#51); seed 7: 296 passed, 36 skipped, 1 expected failure. Part I acceptance 164 passed (5 don't apply). Skipped checks are Part II and agent features not built yet, or checks that don't apply to a case. On Windows, if pytest reports `PermissionError … pytest-of-<user>`, add `--basetemp=<any writable folder>`.
+Results on `backend` @ `bae46dc`, merged as `main` @ `fc7152d` (5 Dec 05:40): **426 passed, 20 skipped, 1 expected failure** (J, see below); seed 7 (03:30): 308 passed, 22 skipped, 1 expected failure, plus the 2 checks that pin the original commit SHA, which fail on a new seed by design. Part I acceptance 164 passed (5 don't apply). Skipped checks are features not built yet (N's latency SLI) or checks that don't apply to a case. On Windows, if pytest reports `PermissionError … pytest-of-<user>`, add `--basetemp=<any writable folder>`.
 
 The organisers' own checks (standard library only, from the repo root): `python tools/check_fixtures.py` and `python tests/check_cases.py`.
 
@@ -177,7 +177,13 @@ Every result we claim, with its label (implemented, simulated, measured, propose
 
 **How it runs:** the rules adapter always builds the incident view, so a page never waits on the model. The model runs once in the background after a replay, and again on **Ask AI again** (`POST /incidents/{id}/explain`). Its answer passes the output guardrail and is stored as a `reasoning_completed` event tied to a hash of exactly what it was shown; if the data or configuration changes, the note is marked stale. **The model never changes the attribution or the plan, and never approves or executes anything.** If it picks a different cause from the rules, the incident moves to **NEEDS_REVIEW** for a human to decide.
 
-**Model:** Google Gemini `gemini-3.5-flash-lite` through its OpenAI-compatible endpoint. Each attempt has an 8 s timeout; a timeout, HTTP 429 or 5xx is retried once (`retry_model` in `config/agent.yaml`). A circuit breaker opens after 3 failures, and every failure is answered by the rules adapter, labelled **RULES FALLBACK · reason** in the UI. In our runs a call took 2–7 s; `gemini-3.5-flash` timed out on the free tier. The offline Ollama backup was dropped: it did not run on our team's hardware.
+**The agent** (ADR-006): one loop runs every reasoner (rules, the Gemini crew, the scenario R fault replay) through five guardrail layers: input, output, tool, policy and budget. Each step is recorded with its runbook and every layer's decision (`GET /incidents/{id}/trajectory`).
+- **Gemini crew:** one model with four role prompts: triage → investigator → planner → critic. It runs on request (`POST /incidents/{id}/agent/run {"adapter":"llm"}`, 4 calls). After each replay the free rules agent runs instead.
+- **Runbooks:** `skills/*/SKILL.md` lists the tools each runbook may use. The tool layer rejects anything a runbook does not list (least privilege, `GET /api/skills`).
+- **Autonomy:** each action's level in `config/agent.yaml` is a ceiling. Below L3 a named human approves the exact arguments. At L3 the agent executes a READY, reversible, idempotent action itself, within an hourly budget, and reports it. A Git revert always waits for a human.
+- **Human control:** plan edits are stored as corrections; the kill switch stops a running agent; an approval that times out escalates and is never auto-approved.
+
+**Model:** Google Gemini `gemini-3.5-flash-lite` through its OpenAI-compatible endpoint. Each attempt has a 15 s timeout (`reasoning.llm.timeout_seconds`); a timeout, HTTP 429 or 5xx is retried once (`retry_model` in `config/agent.yaml`). A circuit breaker opens after 3 failures, and every failure is answered by the rules adapter, labelled **RULES FALLBACK · reason** in the UI. In our runs a call took 2–7 s; `gemini-3.5-flash` timed out on the free tier. The offline Ollama backup was dropped: it did not run on our team's hardware.
 
 **Observed limitations:**
 - Provider availability: on the free tier we hit HTTP 429 on a shared key, and on 4 Dec at about 22:46 the provider answered HTTP 503 and timed out for A, B and F in a row. Each time the note was labelled as the rules fallback, the breaker opened after the third failure, and no status, cause or plan changed.
@@ -217,13 +223,12 @@ Kolapata Pay and every person, service and record in the fixtures are fictional.
 
 ## Known limitations
 
-As of 5 Dec, 02:30 BST (`main` @ `7333baa`). Each item is tracked as a task or an Issue.
+As of 5 Dec, 05:45 BST (`main` @ `fc7152d`). Each item is tracked as a task or an Issue.
 - **Simulated remediation:** there is no real cluster or Git. A simulated cluster holds the live configuration, and recovery after a fix is computed from the same observations, not measured (labelled *simulated* in [docs/EVIDENCE.md](docs/EVIDENCE.md), EV-10). The Git revert runs as simulated saga steps; compensations are not built.
-- **Approvals:** at autonomy L2 an L2 action is ready without approval (#51), and the Git revert PR runs without a recorded approval (#54).
-- **Agent loop (R15, R16):** trajectory replay, take over and plan edit exist in the UI on its labelled simulated backend only (against the real API, Take over answers `NOT_IMPLEMENTED`); the backend agent loop and the fault adapter (scenario R) are in progress.
-- **Part II (I–R):** the advanced fixtures are not read yet; replaying I–Q creates an empty incident (#49). The 72-hour SLO Lab and the Learn page are not built.
+- **Agent loop (R15, R16):** built on the backend (ADR-006, EV-16). The Gemini crew is one model with four role prompts; when it fails or its output is rejected, that step is answered by the rules agent and labelled. Approval timeout escalates and never approves.
+- **Part II (I–R):** the advanced fixtures are read (decision window: the last 5 minutes of the 72 h counters). J's counters never show the pool limit binding, so the platform declines (NEEDS_REVIEW) instead of naming a cause the data does not show; its acceptance check is marked as an expected failure. N's latency SLI is not built.
 - **Two API instances behind nginx (R17):** `stack/compose.platform.yml` runs two APIs, a separate worker and nginx on :8080; kill tests passed on one team laptop (EVIDENCE EV-12). Live telemetry adapters are not built, so the platform does not read the telemetry stack yet.
-- **Open bugs:** #46–#51, #54, #60, #62 and #64–#66 (see [docs/team/TEST_LOG.md](docs/team/TEST_LOG.md)). Saving the configuration can fail intermittently on Windows (#48); save again if the change does not appear.
+- **Open bugs:** #46–#50, #60, #62 and #64–#66; #51 and #54 are fixed by PR #69 (see [docs/team/TEST_LOG.md](docs/team/TEST_LOG.md)). Saving the configuration can fail intermittently on Windows (#48); save again if the change does not appear.
 
 ## Team
 

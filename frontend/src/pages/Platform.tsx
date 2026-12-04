@@ -19,7 +19,7 @@ export function PlatformPage() {
   const isReady = ready.data?.status === 'ready'
   const a = agent.data
   return (
-    <Page title="Platform">
+    <Page title="Platform" hint={['R13 · R17 · 14C', 'The platform watching itself: readiness, the instance answering, audit store health (writes fail closed), reasoning adapter and breaker, autonomy per action, budgets and the tool allowlist.']}>
       {st.error ? (
         <ErrorState error={st.error} />
       ) : (

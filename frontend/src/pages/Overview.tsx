@@ -54,6 +54,7 @@ export function OverviewPage() {
 
   return (
     <Page
+      hint={['D1 · R1 · R3', 'Every incident ranked by severity with its user-visible burn, not the raw dashboard rate. Inject a scenario to start.']}
       title="Overview"
       actions={
         <Link to="/lab">

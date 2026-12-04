@@ -1,4 +1,4 @@
-import type { Incident, IncidentListItem, PipelineStage, PlanAction, Service } from '@/api/types'
+import type { HistoryEvent, Incident, IncidentListItem, PipelineStage, PlanAction, Service } from '@/api/types'
 
 const SEV_RANK: Record<string, number> = { 'SEV-1': 0, 'SEV-2': 1, UNATTRIBUTED: 2, 'SEV-3': 3 }
 
@@ -59,8 +59,8 @@ export function primaryStep(inc: Incident): PrimaryStep {
   if (!a || isEscalation(a)) return null
   if (a.state === 'APPROVED') return { kind: 'execute', actionId: a.id }
   if (PENDING.has(a.state) && !a.safety.some((g) => g.result === 'REFUSE')) {
-    const holds = a.safety.some((g) => g.result === 'HOLD')
-    return { kind: holds ? 'approve' : 'execute', actionId: a.id }
+    // Every write needs a named human approval before Execute, even with no HOLD (Part II; G flow).
+    return { kind: 'approve', actionId: a.id }
   }
   return null
 }
@@ -121,4 +121,21 @@ export function pipelineOf(inc: Incident): PipelineStage[] {
   else push('Verify', inc.status === 'VERIFYING' ? 'current' : 'pending', inc.status === 'VERIFYING' ? 'run verification' : undefined)
   push('Learn', inc.status === 'RESOLVED' ? 'done' : 'pending', inc.status === 'RESOLVED' ? 'closed by a human' : undefined)
   return out
+}
+
+/**
+ * #64: a human rejection is an `approval_rejected` event for this action (and these args, when the event
+ * carries a hash). The latest approval decision for the action wins; a new plan with new args clears it.
+ */
+export function rejectionOf(history: HistoryEvent[] | undefined, action: PlanAction): HistoryEvent | undefined {
+  if (action.state === 'EXECUTED') return undefined
+  let last: HistoryEvent | undefined
+  for (const e of history ?? []) {
+    if (e.type !== 'approval_rejected' && e.type !== 'approval_granted') continue
+    const d = (e.detail ?? {}) as { action_id?: string; args_hash?: string }
+    if (d.action_id !== action.id) continue
+    if (d.args_hash && action.args_hash && d.args_hash !== action.args_hash) continue
+    last = e
+  }
+  return last?.type === 'approval_rejected' ? last : undefined
 }

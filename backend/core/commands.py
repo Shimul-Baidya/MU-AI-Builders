@@ -182,6 +182,46 @@ def approve(state: IncidentState, body: dict, actor: str, role: str, args_hash_o
                                             "status": _move(state.status, "ESCALATED")})], {"escalated": True})
 
 
+# ---- plan edit (a human checkpoint, stored as a correction) --------------------------------------
+def edit_plan(state: IncidentState, plan_id: str, body: dict, actor: str, role: str, args_hash_of) -> Outcome:
+    """Section 20: approve, EDIT or reject a plan before execution; the edit is stored as a correction.
+    Only the action's own arguments may change; the guards re-judge the edited action, and an approval of
+    the old arguments stops counting because the args hash changes."""
+    if bad := _missing(body, "action_id", "args", "rationale"):
+        return bad
+    if not isinstance(body["args"], dict) or not body["args"]:
+        return _fail(422, "VALIDATION_ERROR", "args must be an object with the arguments to change", {"field": "args"})
+    action, bad = find_action(state, plan_id, body["action_id"])
+    if bad:
+        return bad
+    if role not in APPROVER_ROLES:
+        return _fail(403, "FORBIDDEN_ROLE", f"role {role!r} cannot edit a plan",
+                     {"allowed_roles": list(APPROVER_ROLES)})
+    unknown = sorted(set(body["args"]) - set(action.args))
+    if unknown:
+        return _fail(422, "VALIDATION_ERROR", "only the action's own arguments can be edited",
+                     {"unknown": unknown, "editable": sorted(action.args)})
+    if any(not isinstance(v, (str, int, float, bool)) for v in body["args"].values()):
+        return _fail(422, "VALIDATION_ERROR", "argument values must be plain values", {"field": "args"})
+    if any(e["type"] in ("action_requested", "action_executed") and e["payload"].get("action_id") == action.id
+           for e in state.events):
+        return _fail(409, "INVALID_TRANSITION", f"{action.id} is already executing or executed; it cannot be edited",
+                     {"current_status": state.status, "action_id": action.id})
+    if state.status in ("RESOLVED", "EXECUTING", "VERIFYING"):
+        return _invalid(state, state.status, "edit the plan")
+    after = {**action.args, **{k: (str(v) if isinstance(action.args.get(k), str) else v)
+                               for k, v in body["args"].items()}}
+    if after == action.args:
+        return _fail(422, "VALIDATION_ERROR", "the edit changes nothing", {"args": action.args})
+    edit = {"plan_id": plan_id, "action_id": action.id, "action": action.action, "target": action.target,
+            "before": action.args, "after": after, "args_hash_before": args_hash_of(action.args),
+            "args_hash_after": args_hash_of(after), "actor": actor, "role": role, "rationale": body["rationale"],
+            "stored_as": "correction"}
+    return Outcome([("plan_edited", edit)],
+                   {"edited": action.id, "args": after, "args_hash": edit["args_hash_after"],
+                    "note": "approve the edited action: an approval of the old arguments no longer counts"})
+
+
 # ---- execute ------------------------------------------------------------------------------------
 def execute(state: IncidentState, body: dict, actor: str, role: str) -> Outcome:
     """Everything after the idempotency check: kill switch, safety chain, state precondition."""
@@ -227,7 +267,12 @@ def execute(state: IncidentState, body: dict, actor: str, role: str) -> Outcome:
                        {"state": "ESCALATED", **base})
     if not can_move(state.status, "EXECUTING"):
         return _invalid(state, "EXECUTING", f"execute {action.action}")
-    result = {**base, "state": "EXECUTING", "args": action.args, "channel": action.channel}
+    approval = next((e for e in reversed(state.events) if e["type"] == "approval_granted"
+                     and e["payload"].get("action_id") == action.id), None)
+    result = {**base, "state": "EXECUTING", "args": action.args, "channel": action.channel,
+              "approval": {"actor": approval["payload"].get("actor"), "role": approval["payload"].get("role"),
+                           "rationale": approval["payload"].get("rationale"), "ts": approval.get("ts"),
+                           "args_hash": approval["payload"].get("args_hash")} if approval else None}
     return Outcome([("action_requested", {**result, "status": _move(state.status, "EXECUTING")})], result,
                    outbox=[{"topic": "remediation", "incident_id": state.id, **result}])
 

@@ -10,7 +10,7 @@ reasoning:
     model_env: LLM_MODEL
     endpoint_env: LLM_ENDPOINT
     api_key_env: LLM_API_KEY
-    timeout_seconds: 8      # per attempt; a timeout, 429 or 5xx is retried once on retry_model
+    timeout_seconds: 15     # per attempt (flash-lite took 8-9 s on a full brief at night); a timeout, 429 or 5xx is retried once on retry_model
     retry_model: gemini-3.5-flash-lite   # separate quota; LLM_FALLBACK_MODEL in .env overrides it
     reasoning_effort: low   # Gemini "thinking" budget: low answers in ~2-3 s instead of ~9 s; remove for Ollama if refused
     max_calls_per_minute: 5  # stay under the free tier's per-minute limit; background explanations queue
@@ -20,7 +20,7 @@ reasoning:
 
 autonomy:                   # L0 observe · L1 suggest · L2 act with approval · L3 act within guardrails
   default: L1
-  per_action:
+  per_action:               # the MOST autonomy the agent ever has for this action; the level above can only lower it
     retry_with_backoff: L3
     refresh: L3
     circuit_break_single_route: L3
@@ -28,13 +28,18 @@ autonomy:                   # L0 observe · L1 suggest · L2 act with approval �
     roll_back: L2
     quarantine: L2
     shed_load: L2
-    abort_canary: L2
+    abort_canary: L3        # idempotent (weight 0 twice = once), reversible, one route: may run at L3
   kill_switch: false        # true drops every incident to L0
 
 tools:                      # allowlist; anything else is refused by the tool guardrail
   read: [query_metrics, query_logs, get_trace, list_changes, get_revision]
   propose: [propose_attribution, propose_plan, ask_operator]
-  write: [open_revert_pr, apply_simulated_action]   # each needs dry_run and an idempotency key
+  write: [open_revert_pr, roll_back, abort_canary, quarantine, shed_load, apply_simulated_action]   # dry_run + idempotency key; a human executes below L3
+
+agent_loop:                 # R15: the Sardar, a bounded agent (core/agent/loop.py); it reads and proposes, never executes
+  adapter: llm              # on request: llm = Gemini crew (triage, investigator, planner, critic) | rules | fault (scenario R)
+  auto_run: rules           # runs by itself after every replay, free of model calls; llm costs 4 calls per incident
+  step_delay_seconds: 1.0   # pacing for background runs, so the trajectory fills visibly and a human can stop it
 
 budgets:                    # per incident unless stated
   max_agent_steps: 12

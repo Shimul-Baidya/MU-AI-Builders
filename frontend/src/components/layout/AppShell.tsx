@@ -1,7 +1,9 @@
 import { FlaskRound, OctagonX, TriangleAlert } from 'lucide-react'
 import { Outlet } from 'react-router'
 import { useDataSource, useSimulated } from '@/api/connection'
+import { usePlatformStatus } from '@/api/hooks'
 import { useOps } from '@/state/ops'
+import { Shortcuts } from './Shortcuts'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 
@@ -20,6 +22,9 @@ export function AppShell() {
   const { killSwitch } = useOps()
   const { source } = useDataSource()
   const sim = useSimulated()
+  const st = usePlatformStatus()
+  const storeDown = !sim && source !== 'mock' && st.data?.store && st.data.store.ok === false
+  const breaker = !sim && source !== 'mock' ? st.data?.reasoning?.breaker : undefined
   return (
     <div className="h-screen flex overflow-hidden">
       <Sidebar />
@@ -31,6 +36,9 @@ export function AppShell() {
         ) : (
           source === 'mock' && <Banner tone="warn">API unreachable · showing typed mock data (scenarios A, B, E, F, G, H) · actions are not persisted</Banner>
         )}
+        {storeDown && <Banner tone="crit">DEGRADED · audit store not writable · every write is refused (503 STORE_UNAVAILABLE), analysis stays read-only</Banner>}
+        {breaker === 'open' && <Banner tone="warn">DEGRADED · LLM breaker open · the rules adapter answers, labelled RULES FALLBACK · retried automatically</Banner>}
+        <Shortcuts />
         <main className="flex-1 overflow-y-auto">
           <Outlet />
         </main>

@@ -10,7 +10,9 @@ import json
 import os
 import socket
 import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -22,13 +24,20 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from adapters import skills_md
 from adapters.config_yaml import YamlConfig
 from adapters.fixtures import FixtureSource, UnknownScenario, parse
+from adapters.reasoning.fault import FaultReplay
+from adapters.reasoning.llm_agent import LlmAgent
 from adapters.reasoning.rules import RulesReasoner
+from adapters.reasoning.rules_agent import RulesAgent
 from adapters.remediation.simulated_cluster import SimulatedCluster
 from adapters.store.sqlite import SqliteStore, StoreUnavailable, db_path_from_env
 from app.ai import Sardar, load_env
-from core import commands, lifecycle, verify
+from core import commands, learn, lifecycle, verify
+from core.agent import injection
+from core.agent import loop as agent_loop
+from core.agent import skills as skill_rules
 from core.model import Bundle
 from core.pipeline import Result, args_hash, run
 from core.slo.exclusions import ConfigError, rules_from_config
@@ -37,6 +46,7 @@ from core.timeutil import duration_seconds
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = Path(os.environ.get("CONFIG_DIR") or REPO_ROOT / "config")
 FIXTURES_DIR = Path(os.environ.get("FIXTURES_DIR") or REPO_ROOT / "fixtures")
+SKILLS_DIR = Path(os.environ.get("SKILLS_DIR") or REPO_ROOT / "skills")  # the agent's runbooks (SKILL.md)
 READINGS = ("part1", "corrected")
 JsonBody = Annotated[dict, Body(...)]
 INSTANCE = os.environ.get("INSTANCE_ID") or f"{socket.gethostname()}-{os.getpid()}"  # two instances, two names
@@ -93,6 +103,11 @@ def approvals_from(events: list[dict]) -> dict[str, str]:
     return out
 
 
+def edits_from(events: list[dict]) -> dict[str, dict]:
+    """action id -> the arguments of the latest human plan edit (a correction)."""
+    return {e["payload"]["action_id"]: e["payload"]["after"] for e in events if e["type"] == "plan_edited"}
+
+
 def analyse(incident_id: str) -> tuple[Any, Bundle, list[dict], Result]:
     row = store.incident(incident_id)
     if row is None:
@@ -101,8 +116,19 @@ def analyse(incident_id: str) -> tuple[Any, Bundle, list[dict], Result]:
     bundle = bundle_for(row["observation_set_id"])
     events = store.stream(incident_id)
     result = run(bundle, config.load("slo"), config.load("agent"), row["reading"], reasoner(),
-                 approvals=approvals_from(events))
+                 approvals=approvals_from(events), edits=edits_from(events),
+                 precedents=precedents_for(incident_id, events))
     return row, bundle, events, result
+
+
+def precedents_for(incident_id: str, events: list[dict]) -> list[dict]:
+    """R14: operator corrections recorded on OTHER incidents before this one began. Only earlier ones, so a
+    decision never changes after the fact; the original incident keeps its own history untouched."""
+    began = events[0]["ts"] if events else "9999"
+    return [{"incident_id": e["stream_id"], "object": e["payload"].get("object"), "field": e["payload"].get("field"),
+             "actor": e["actor"], "role": e["role"], "rationale": e["payload"].get("rationale"), "ts": e["ts"]}
+            for e in store.events_of(("correction_recorded",))
+            if e["stream_id"] != incident_id and e["ts"] < began]
 
 
 def state_of(incident_id: str, events: list[dict], result: Result) -> commands.IncidentState:
@@ -110,6 +136,11 @@ def state_of(incident_id: str, events: list[dict], result: Result) -> commands.I
     return commands.IncidentState(incident_id, lifecycle.fold(events) or result.view["status"], events, result.plan,
                                   bool(autonomy.get("kill_switch")),
                                   result.view["indicator"]["budget"]["consumed_pct"])
+
+
+def skills() -> list[dict]:
+    """The runbooks the agent works under (skills/<name>/SKILL.md); unreadable ones are left out, listed as problems."""
+    return [s for s in skills_md.load(SKILLS_DIR) if s.get("name") and not s.get("error")]
 
 
 def overlay(view: dict, events: list[dict]) -> dict:
@@ -123,7 +154,9 @@ def overlay(view: dict, events: list[dict]) -> dict:
         elif e["type"] == "action_executed":
             by_action[aid] = {"state": "EXECUTED", "executed_at": e["ts"], "before": p.get("before"),
                               "after": p.get("after"), "reverted_by": p.get("reverted_by"), "actor": p.get("actor")}
+    runbooks = skills()
     for a in (view.get("plan") or {}).get("actions", []):
+        a["skill"] = skill_rules.summary(skill_rules.for_action(runbooks, a["action"], a.get("channel")))
         if a["id"] in by_action:
             a.update(by_action[a["id"]])
     human = next((e for e in reversed(events) if e["type"] in ("attribution_confirmed", "correction_recorded",
@@ -140,7 +173,23 @@ def overlay(view: dict, events: list[dict]) -> dict:
     view["saga"] = [{**e["payload"], "ts": e["ts"]} for e in events if e["type"] == "saga_step"]
     closure = next((e for e in reversed(events) if e["type"] == "incident_resolved"), None)
     view["closure"] = {**closure["payload"], "ts": closure["ts"]} if closure else None
+    steps = [e for e in events if e["type"] == "agent_step"]
+    if steps:
+        last = (steps[-1]["payload"].get("guardrails") or [{}])[-1]
+        view["agent"].update({"steps": len(steps), "last_guardrail": f"{last.get('layer')}: {last.get('decision')}"})
+    view["agent"]["takeover"] = takeover_of(events)
+    view["agent"]["injection_flags"] = [{**e["payload"], "ts": e["ts"]} for e in events
+                                        if e["type"] == "injection_flagged"]
     return view
+
+
+def takeover_of(events: list[dict]) -> dict | None:
+    """A human has taken the incident from the agent (R15): the agent stops at its next step."""
+    last = next((e for e in reversed(events) if e["type"] in ("agent_takeover", "agent_released")), None)
+    if last is None or last["type"] != "agent_takeover":
+        return None
+    return {"actor": last["actor"], "role": last["role"], "ts": last["ts"],
+            "rationale": last["payload"].get("rationale")}
 
 
 def emergency_pattern(bundle: Bundle) -> str | None:
@@ -271,10 +320,17 @@ def replay(body: JsonBody):
                  {"observation_set_id": oid, "requests": len(bundle.requests), "metrics": len(bundle.metrics),
                   "logs": len(bundle.logs), "spans": len(bundle.spans), "changes": len(bundle.changes),
                   "source": "fixtures"}, "cha-bagan-ops", "platform")
-    result = run(bundle, config.load("slo"), config.load("agent"), reading, reasoner())
+    for flag in injection.scan_bundle(bundle):  # Section 20 input layer: recorded as evidence, never obeyed
+        store.append(incident_id, "injection_flagged",
+                     {**flag, "handling": "treated as data: nothing is done because of it; the analysis continues "
+                                          "on the evidence"}, "cha-bagan-ops", "platform")
+    result = run(bundle, config.load("slo"), config.load("agent"), reading, reasoner(),
+                 precedents=precedents_for(incident_id, store.stream(incident_id)))
     for type_, payload in result.events:
         store.append(incident_id, type_, payload, "cha-bagan-ops", "platform")
     sardar.schedule(incident_id, lambda: (analyse(incident_id)[3].view, emergency_pattern(bundle)))
+    if name := autorun_adapter():  # R15: the agent investigates every new incident by itself, read/propose only
+        agent_background(incident_id, name, "sardar", "agent")
     return {"replay_id": oid, "incident_ids": [incident_id], "deduplicated": False}
 
 
@@ -309,6 +365,13 @@ def incidents():
 @api.get("/incidents/{incident_id}")
 def incident(incident_id: str):
     return view_of(incident_id)
+
+
+@api.get("/incidents/{incident_id}/pir")
+def post_incident_review(incident_id: str):
+    """R14: the post-incident review, built from the event stream (every line points to an event)."""
+    view = view_of(incident_id)  # 404 for an unknown incident
+    return learn.review(view, store.stream(incident_id))
 
 
 @api.get("/incidents/{incident_id}/history")
@@ -404,7 +467,12 @@ def set_autonomy(body: JsonBody, request: Request):
     level = body.get("level")
     if level not in ("L0", "L1", "L2", "L3"):
         raise ApiError(422, "VALIDATION_ERROR", "level must be one of L0, L1, L2, L3", {"level": level})
-    return _set_autonomy({"default": level}, request.headers.get("x-actor", "operator"))
+    answer = _set_autonomy({"default": level}, request.headers.get("x-actor", "operator"))
+    if level == "L3" and (name := autorun_adapter()):  # L3: the agent acts on open incidents, then reports
+        for row in store.incidents():
+            if lifecycle.fold(store.stream(row["id"])) in ("AWAITING_APPROVAL", "PLANNING"):
+                agent_background(row["id"], name, "sardar", "agent")
+    return answer
 
 
 @api.post("/kill-switch")
@@ -454,10 +522,24 @@ def approvals(incident_id: str, body: JsonBody, request: Request):
                   actor, role)
 
 
+@api.post("/incidents/{incident_id}/plans/{plan_id}/edit")
+def edit_plan(incident_id: str, plan_id: str, body: JsonBody, request: Request):
+    """A human edits a plan action's arguments before execution; stored as a correction (plan_edited)."""
+    _, _, events, result = analyse(incident_id)
+    actor, role = who(body, request)
+    return commit(incident_id, commands.edit_plan(state_of(incident_id, events, result), plan_id, body, actor, role,
+                                                  args_hash), actor, role)
+
+
 @api.post("/incidents/{incident_id}/actions")
 def actions(incident_id: str, body: JsonBody, request: Request):
-    _, _, events, result = analyse(incident_id)  # 404 for an unknown incident comes first
     actor, role = who(body, request)
+    return execute_action(incident_id, body, actor, role)
+
+
+def execute_action(incident_id: str, body: dict, actor: str, role: str):
+    """The one execution path, for a human and for the agent at L3: idempotency, safety chain, outbox."""
+    _, _, events, result = analyse(incident_id)  # 404 for an unknown incident comes first
     state = state_of(incident_id, events, result)
     key = body.get("idempotency_key")
     if key:  # idempotency is checked before approval and state (statement Section 12)
@@ -534,6 +616,269 @@ def explain(incident_id: str, request: Request):
     return sardar.explain(incident_id, result.view, emergency_pattern(bundle), actor)
 
 
+# ---- the Sardar (R15, R16): bounded agent loop, trajectory, take-over --------------------------
+def crew() -> LlmAgent:
+    """Gemini with four role prompts; each step falls back to the rules agent, labelled, when the model can't answer."""
+    tools = config.load("agent").get("tools") or {}
+    allowed = [t for kind in ("read", "propose", "write") for t in tools.get(kind) or []]
+    return LlmAgent(sardar.client(), sardar.breaker, sardar._slot, skills(), allowed, RulesAgent(),
+                    (config.load("slo").get("safety") or {}).get("emergency_pattern"))
+
+
+AGENT_ADAPTERS = {"rules": lambda: RulesAgent(), "llm": crew,
+                  "fault": lambda: FaultReplay(FIXTURES_DIR / "agentic" / "llm-faults.json")}
+TERMINAL = ("RESOLVED", "CLOSED")
+AGENT_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="agent")  # bulkhead: agent runs only
+
+
+def agent_settings() -> dict:
+    return config.load("agent").get("agent_loop") or {}
+
+
+def autorun_adapter() -> str | None:
+    """The adapter that runs by itself after a replay (config agent_loop.auto_run; AGENT_AUTORUN=0 turns it off)."""
+    env = os.environ.get("AGENT_AUTORUN")
+    name = env if env is not None else str(agent_settings().get("auto_run") or "")
+    return name if name in AGENT_ADAPTERS else None
+
+
+def running_run(events: list[dict]) -> dict | None:
+    """A run started and not finished, younger than the wall-clock budget (an older one died with its process)."""
+    started = {e["payload"].get("run_id"): e for e in events if e["type"] == "agent_run_started"}
+    for e in events:
+        if e["type"] == "agent_run_finished":
+            started.pop(e["payload"].get("run_id"), None)
+    limit = float((config.load("agent").get("budgets") or {}).get("max_wall_clock_seconds", 300))
+    now = datetime.now(timezone.utc)
+    live = [e for e in started.values() if (now - datetime.fromisoformat(e["ts"].replace("Z", "+00:00"))
+                                             ).total_seconds() < limit + 30]
+    return {"run_id": live[-1]["payload"].get("run_id"), "since": live[-1]["ts"]} if live else None
+
+
+def agent_preflight(incident_id: str, name: str, actor: str, role: str | None) -> tuple[dict, str]:
+    """Checks that hold before any step: adapter, status, kill switch, take-over, one run at a time."""
+    if name not in AGENT_ADAPTERS:
+        raise ApiError(422, "VALIDATION_ERROR", f"adapter must be one of {sorted(AGENT_ADAPTERS)}", {"adapter": name})
+    _, _, events, result = analyse(incident_id)
+    view = overlay(result.view, events)
+    view["id"] = incident_id
+    status = lifecycle.fold(events) or view["status"]
+    if status in TERMINAL:
+        raise ApiError(409, "INVALID_TRANSITION", f"the incident is {status}; the agent does not run",
+                       {"current_status": status})
+    if (config.load("agent").get("autonomy") or {}).get("kill_switch"):
+        store.append(incident_id, "agent_run_refused", {"reason": "kill switch on", "adapter": name}, actor,
+                     role or "operator")
+        raise ApiError(409, "KILL_SWITCH_ON", "the kill switch is on: the agent does not run", {"adapter": name})
+    if (held := takeover_of(events)) is not None:
+        raise ApiError(409, "AGENT_TAKEN_OVER", f"{held['actor']} has taken over this incident", held)
+    if (busy := running_run(events)) is not None:
+        raise ApiError(409, "AGENT_RUNNING", "the agent is already running on this incident", busy)
+    return view, status
+
+
+def agent_announce(incident_id: str, name: str, actor: str, role: str | None) -> str:
+    """Record the start before any step, in the caller's thread, so a second run sees this one."""
+    run_id = uuid.uuid4().hex[:12]
+    store.append(incident_id, "agent_run_started", {"run_id": run_id, "adapter": name}, actor, role or "operator")
+    return run_id
+
+
+def agent_execute(incident_id: str, name: str, view: dict, status: str, actor: str, role: str | None,
+                  run_id: str, pace: float = 0.0) -> dict:
+    """One bounded run: steps from the adapter, five guardrail layers in core, each step an agent_step event."""
+    agent_cfg = config.load("agent")
+    adapter = AGENT_ADAPTERS[name]()
+    if hasattr(adapter, "outputs"):
+        outputs = adapter.outputs(view)
+        next_output = lambda i: outputs[i - 1] if i <= len(outputs) else None  # noqa: E731
+    else:  # a model that plans step by step sees the trajectory so far
+        next_output = adapter.stepper(view, lambda: [e["payload"] for e in store.stream(incident_id)
+                                                     if e["type"] == "agent_step"
+                                                     and e["payload"].get("run_id") == run_id])
+
+    def stopped() -> str | None:
+        if (config.load("agent").get("autonomy") or {}).get("kill_switch"):
+            return "kill switch on"
+        held = takeover_of(store.stream(incident_id))
+        return f"taken over by {held['actor']}" if held else None
+
+    def record(step: dict) -> None:
+        store.append(incident_id, "agent_step", {**step, "run_id": run_id}, "sardar", "agent")
+        if pace:
+            time.sleep(pace)  # demo pacing: the trajectory fills step by step and a human can stop it
+
+    ctx = agent_loop.AgentContext(incident_id, set(view.get("evidence") or {}),
+                                  (view.get("plan") or {}).get("actions") or [], agent_cfg.get("tools") or {},
+                                  agent_cfg.get("budgets") or {}, stopped, time.monotonic, skills())
+    try:
+        out = agent_loop.run(ctx, next_output, record)
+        if not out.escalate and out.proposals:
+            act_within_guardrails(incident_id, out, run_id)
+    except Exception as exc:  # an adapter crash ends the run, recorded; it never leaves a run open
+        out = agent_loop.RunResult(stopped_reason=f"adapter error: {type(exc).__name__}", escalate=False)
+    finished = {"run_id": run_id, "adapter": name, "steps": len(out.steps), "stopped_reason": out.stopped_reason,
+                "proposals": out.proposals, "rejected": sum(1 for s in out.steps if s.get("rejected"))}
+    store.append(incident_id, "agent_run_finished", finished, "sardar", "agent")
+    now = lifecycle.fold(store.stream(incident_id)) or status
+    if out.escalate and commands.can_move(now, "ESCALATED"):
+        store.append(incident_id, "incident_escalated",
+                     {"reason": f"the agent was stopped ({out.stopped_reason}); a human owns this now, with the "
+                                "trajectory", "run_id": run_id, "status": lifecycle.transition(now, "ESCALATED")},
+                     "sardar", "agent")
+    return {**finished, "status": lifecycle.fold(store.stream(incident_id)) or now}
+
+
+def act_within_guardrails(incident_id: str, out: agent_loop.RunResult, run_id: str) -> None:
+    """L3 (Section 20): an action the agent proposed runs only if the operator's level is L3 and every
+    guard passes now (idempotent, reversible, allowlisted, no recent human, no owner conflict). It goes
+    through the same command path as a human (idempotency key, outbox), within the per-hour budget,
+    and the agent reports what it did. Below L3, or with any HOLD, the proposal waits for a human."""
+    agent_cfg = config.load("agent")
+    autonomy = agent_cfg.get("autonomy") or {}
+    if autonomy.get("kill_switch") or str(autonomy.get("default")) != "L3":
+        return
+    limit = int((agent_cfg.get("budgets") or {}).get("max_actions_per_hour", 3))
+    _, _, events, result = analyse(incident_id)
+    view = overlay(result.view, events)
+    for p in out.proposals:
+        act = next((a for a in (view.get("plan") or {}).get("actions") or [] if a["id"] == p["action_id"]), None)
+        if act is None or act.get("state") != "READY":
+            continue
+        report = {"run_id": run_id, "action_id": act["id"], "action": act["action"], "target": act["target"]}
+        hour_ago = datetime.fromtimestamp(time.time() - 3600, timezone.utc).isoformat().replace("+00:00", "Z")
+        if store.count_since(("action_requested",), "sardar", hour_ago) >= limit:
+            store.append(incident_id, "agent_report", {**report, "result": f"not executed: the per-hour action "
+                         f"budget is used up (max_actions_per_hour={limit}); a human decides"}, "sardar", "agent")
+            continue
+        body = {"plan_id": view["plan"]["id"], "action_id": act["id"], "actor": "sardar",
+                "idempotency_key": f"agent-{incident_id}-{act['id']}"}
+        try:
+            resp = execute_action(incident_id, body, "sardar", "agent")
+            outcome = "executed at L3 within guardrails" if resp.status_code == 202 else "already executed (replayed)"
+        except ApiError as exc:
+            outcome = f"refused: {exc.error} ({exc.message})"
+        store.append(incident_id, "agent_report", {**report, "result": outcome + "; verification and closure stay "
+                     "with a human"}, "sardar", "agent")
+
+
+def sweep_approval_timeouts(now: datetime | None = None) -> int:
+    """R15: an approval request that times out escalates; it never auto-approves."""
+    minutes = float((config.load("agent").get("approvals") or {}).get("timeout_minutes") or 0)
+    if minutes <= 0:
+        return 0
+    now = now or datetime.now(timezone.utc)
+    escalated = 0
+    for row in store.incidents():
+        iid = row["id"]
+        events = store.stream(iid)
+        if lifecycle.fold(events) != "AWAITING_APPROVAL":
+            continue
+        asked = next((i for i in range(len(events) - 1, -1, -1) if events[i]["type"] == "approval_requested"), None)
+        if asked is None or any(e["type"] in ("approval_granted", "approval_rejected") for e in events[asked:]):
+            continue
+        age = (now - datetime.fromisoformat(events[asked]["ts"].replace("Z", "+00:00"))).total_seconds()
+        if age < minutes * 60:
+            continue
+        with store.transaction():
+            if lifecycle.fold(store.stream(iid)) != "AWAITING_APPROVAL":
+                continue  # another instance or the worker got there first
+            store.append(iid, "incident_escalated",
+                         {"reason": f"the approval request timed out after {age / 60:.1f} min "
+                                    f"(approvals.timeout_minutes={minutes:g}); escalated, never auto-approved",
+                          "approval_timeout": True, "status": lifecycle.transition("AWAITING_APPROVAL", "ESCALATED")},
+                         "cha-bagan-ops", "platform")
+        escalated += 1
+    return escalated
+
+
+_last_sweep = [0.0]
+
+
+def housekeeping() -> None:
+    """Run by the inline dispatcher and by the worker: approval timeouts, at most every 15 s."""
+    if time.monotonic() - _last_sweep[0] >= 15:
+        _last_sweep[0] = time.monotonic()
+        sweep_approval_timeouts()
+
+
+def agent_background(incident_id: str, name: str, actor: str, role: str | None) -> str | None:
+    """Start a run in the agent pool. Returns the run id, or None when a precondition refuses it."""
+    try:
+        view, status = agent_preflight(incident_id, name, actor, role)
+    except ApiError:
+        return None
+    run_id = agent_announce(incident_id, name, actor, role)
+    pace = float(agent_settings().get("step_delay_seconds") or 0)
+    AGENT_POOL.submit(agent_execute, incident_id, name, view, status, actor, role, run_id, pace)
+    return run_id
+
+
+@api.post("/incidents/{incident_id}/agent/run")
+def agent_run(incident_id: str, request: Request, body: Annotated[dict | None, Body()] = None):
+    """Run the agent. It only reads and proposes; every output passes five guardrail layers in code,
+    each step is an agent_step event, and a write it proposes still needs a human.
+    `background: true` answers 202 at once; the trajectory fills step by step and the kill switch
+    or a take-over stops it before its next step."""
+    body = body or {}
+    name = str(body.get("adapter") or agent_settings().get("adapter") or "rules")
+    actor, role = who(body, request)
+    view, status = agent_preflight(incident_id, name, actor, role)
+    run_id = agent_announce(incident_id, name, actor, role)
+    if body.get("background", name == "llm"):  # a model run takes seconds per step: answer at once
+        pace = float(body.get("step_delay_seconds", agent_settings().get("step_delay_seconds") or 0))
+        AGENT_POOL.submit(agent_execute, incident_id, name, view, status, actor, role, run_id, min(pace, 10.0))
+        return JSONResponse({"run_id": run_id, "adapter": name, "status": "running"}, status_code=202)
+    return agent_execute(incident_id, name, view, status, actor, role, run_id)
+
+
+@api.get("/skills")
+def list_skills():
+    """The agent's runbooks: what each covers, the tools it may use (least privilege), who approves."""
+    tools = config.load("agent").get("tools") or {}
+    allowlist = {t for kind in ("read", "propose", "write") for t in tools.get(kind) or []}
+    found = skills_md.load(SKILLS_DIR)
+    return {"dir": SKILLS_DIR.name,
+            "skills": [{k: s.get(k) for k in ("name", "description", "applies_to", "tools", "approvers", "verify",
+                                              "path")} for s in found if s.get("name")],
+            "problems": skill_rules.problems([s for s in found if not s.get("error")], allowlist)
+            + [f"{s['path']}: {s['error']}" for s in found if s.get("error")]}
+
+
+@api.get("/skills/{name}")
+def get_skill(name: str):
+    skill = next((s for s in skills() if s["name"] == name), None)
+    if skill is None:
+        raise ApiError(404, "UNKNOWN_REFERENCE", f"no skill named {name!r}", {"skill": name})
+    return skill
+
+
+@api.get("/incidents/{incident_id}/trajectory")
+def trajectory(incident_id: str):
+    """Every agent step in order (agent_step events), replayable step by step."""
+    analyse(incident_id)
+    return [{**e["payload"], "ts": e["ts"], "seq": e["seq"]} for e in store.stream(incident_id)
+            if e["type"] == "agent_step"]
+
+
+TAKEOVER_ROLES = ("sre-oncall", "platform-engineer", "service-owner")
+
+
+@api.post("/incidents/{incident_id}/agent/takeover")
+def agent_takeover(incident_id: str, body: JsonBody, request: Request):
+    """A human takes the incident from the agent; the agent stops at its next step."""
+    analyse(incident_id)
+    actor, role = who(body, request)
+    rationale = str(body.get("rationale") or "").strip()
+    if not rationale:
+        raise ApiError(422, "VALIDATION_ERROR", "rationale is required", {"field": "rationale"})
+    if role not in TAKEOVER_ROLES:
+        raise ApiError(403, "FORBIDDEN_ROLE", f"role {role or '(none)'} cannot take over",
+                       {"allowed_roles": list(TAKEOVER_ROLES)})
+    store.append(incident_id, "agent_takeover", {"rationale": rationale}, actor, role)
+    return {"takeover": takeover_of(store.stream(incident_id))}
+
+
 @api.get("/incidents/{incident_id}/cluster")
 def cluster_state(incident_id: str):
     """The simulated live configuration for this incident (labelled simulated)."""
@@ -598,6 +943,7 @@ def _dispatch_loop() -> None:
             continue
         try:
             dispatch_pending()
+            housekeeping()
         except Exception:  # noqa: BLE001 - the loop must survive a transient store error
             pass
 
