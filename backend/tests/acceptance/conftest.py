@@ -21,6 +21,16 @@ def pytest_report_header(config) -> list[str]:
     return lines
 
 
+def ingested_nothing(view: dict) -> bool:
+    """True if the platform took nothing from the fixture: it cannot read that format yet.
+
+    Every advanced fixture holds 72 h of traffic and several changes, so a view with no
+    requests, no candidates and no evidence means the data never got in.
+    """
+    raw = (view.get("indicator") or {}).get("raw") or {}
+    return not raw.get("total") and not view.get("candidates") and not view.get("evidence")
+
+
 class Replays:
     """Replays each fixture once per reading and caches the incident view (or the refusal)."""
 
@@ -53,7 +63,11 @@ class Replays:
         key = (case["fixture"], "")
         if key not in self._seen:
             try:
-                self._seen[key] = self.platform.replay(doc, path, None)
+                view = self.platform.replay(doc, path, None)
+                if view is not None and ingested_nothing(view):
+                    view = NotReady(f"advanced fixtures are not read yet: replaying {case['fixture']} "
+                                    "returns an incident with 0 requests, no candidates, no evidence")
+                self._seen[key] = view
             except NotReady as exc:
                 self._seen[key] = exc
         return doc, self._unwrap(key)

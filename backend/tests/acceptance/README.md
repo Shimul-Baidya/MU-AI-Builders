@@ -25,7 +25,7 @@ By default the suite reads the repo's `fixtures/` and `tests/acceptance/cases-pa
 
 If pytest says `PermissionError ... pytest-of-<user>`, add `--basetemp=<any writable folder>`.
 
-A test whose feature is not built yet **skips with the reason** (for example `the incident view has no plan yet`). A `selftest` run is never evidence about the product.
+A test whose feature is not built yet **skips with the reason** (for example `the incident view has no plan yet`). A `selftest` run is never evidence about the product. A Part II replay that comes back with no requests, no candidates and no evidence counts as not built (the platform did not read the fixture); `STRICT_ACCEPTANCE=1` turns it into a failure like any other skip.
 
 ## What the suite needs from the backend (Shimul)
 

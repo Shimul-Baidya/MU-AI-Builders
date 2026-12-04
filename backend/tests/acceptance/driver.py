@@ -107,7 +107,8 @@ class ApiPlatform:
             raise NotReady(f"cannot import fastapi.testclient ({exc}); "
                            "install the backend's dev dependencies") from exc
         # Keep the acceptance run away from the demo database and the committed config.
-        self._tmp = tempfile.TemporaryDirectory(prefix="acceptance-")
+        # The app keeps its SQLite file open until the process ends; Windows cannot delete it then.
+        self._tmp = tempfile.TemporaryDirectory(prefix="acceptance-", ignore_cleanup_errors=True)
         db = Path(self._tmp.name) / "acceptance.db"
         os.environ.setdefault("DATABASE_URL", f"sqlite:///{db.as_posix()}")
         os.environ.setdefault("DB_PATH", str(db))
