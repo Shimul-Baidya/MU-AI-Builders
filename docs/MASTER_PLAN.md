@@ -534,7 +534,7 @@ Each task: **ID · owner · deliverable · done-when.** Tick the boxes as you go
 - [ ] **T4-Z1 Ziad**: S6 Platform + S7 Learn pages; degraded/read-only banners; polish (empty states, loading skeletons, keyboard shortcuts, consistent chips); BST everywhere; small "What judges should see" hints toggle (hidden by default).
 - [ ] **T4-Z2 Ziad**: Write the 3-minute demo script and the slide-less narrative; rehearse with seed data (§9).
 - [ ] **T4-N1 Nabin**: Finalise ADR-001..005 + C4; run the R7 faults (`--split`, `collector_outage.sh 90`) and the R17 kill test; record observed results into EVIDENCE.md with timestamps.
-- [ ] **T4-SH1 Sher**: README (setup, config, startup commands, demo roles, seed/reset `POST /admin/reset` + `scripts/seed.sh`, AI approach: model, inputs, outputs, where rules decide, one observed limitation, external deps, attribution, known limitations). Final EVIDENCE.md. New-seed acceptance run.
+- [ ] **T4-SH1 Sher**: README (setup, config, startup commands, demo roles, seed/reset `POST /admin/reset` + `scripts/seed.sh`, AI approach: model, inputs, outputs, where rules decide, one observed limitation, external deps, attribution, known limitations). Final EVIDENCE.md. New-seed acceptance run. *(20:20: README written for the current state and checked from a fresh clone on Windows (EV-09); updated again at the final freeze.)*
 
 ### P5 — Freeze and rehearse (05:45–08:00)
 - [ ] **T5-ALL**: Bug-fix only. Full run A→R via the UI. Seed-7 run. `ruff` + `pytest` green. 3× demo rehearsals. Reset DB to a clean demo state. 07:50 `git tag v1.0-freeze && git push --tags`; write the hash on paper. **Do not change code, prompts or config files after 08:00.** (Entering demo records and toggling config in the running app is fine.)

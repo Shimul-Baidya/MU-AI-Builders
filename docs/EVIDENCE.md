@@ -41,6 +41,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-06 | R1–R4, A–H | The UI shows A–H as the organisers expect, in both readings | simulated | 19:50, 4 Dec, `d038d3f` |
 | EV-07 | R1, persistence | Incidents, budget and recomputed numbers survive a backend restart; a replay of the same data creates no duplicate | implemented | 19:47, 4 Dec, `d038d3f` |
 | EV-08 | §19 hexagonal boundary | The architecture test fails when the core imports a framework | implemented | 19:48, 4 Dec, `d038d3f` |
+| EV-09 | §15 deliverable 12 (README) | The README's quick start brings the app up from a fresh clone | measured (Windows only; the teammate test on another laptop is at 06:30) | 20:20, 4 Dec, `9e5f3ab` |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
@@ -169,4 +170,12 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - clean: `2 passed`;
   - with the import: `1 failed, 1 passed`, message `core must not import frameworks, drivers or adapters: core\slourn.py:1 fastapi`.
 - **Limitations:** the test reads import statements; a framework loaded dynamically (for example through `importlib`) would need a different check.
+
+### EV-09 · README quick start from a fresh clone
+- **Requirement:** §15 deliverable 12 and the final readiness check ("a teammate can follow the README and start the application").
+- **Label:** measured.
+- **Environment:** Windows 11, Python 3.11.9 (`py -3`), Node v24.11.0, npm 11.6.1; a fresh `git clone` of `main` @ `9e5f3ab` in a scratch folder (deleted afterwards). pip and npm caches were warm.
+- **Steps:** exactly the README's Windows commands: create `backend/.venv`, install `requirements.txt`, start uvicorn, `GET /api/healthz`, seed A and B with the PowerShell loop; then `npm install` and `npm run build` in `frontend/`.
+- **Observed (20:15–20:20, 4 Dec):** dependencies installed in 62 s; `healthz` answered `{"status":"ok"}`; A and B created incidents (`deduplicated: false`); `npm install` 20 s; build succeeded.
+- **Limitations:** same laptop with warm caches, so not a cold install; macOS/Linux commands not run here. The plan's 06:30 test on Nabin's laptop covers that.
 
