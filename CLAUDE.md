@@ -21,6 +21,8 @@ If code and these documents disagree, the documents win. If the documents are si
 
 ## Workflow
 - Stay inside the folders your task owns (see MASTER_PLAN §6). Small commits every 30-45 min: `feat(core): burn-rate ladder (T-S1-03)`.
-- `git pull --rebase` before every push. Never force-push `main`.
+- **Branches.** `main` holds plans, docs and shared assets (fixtures, config, tools, stack templates); it is what we demo and tag at freeze. App code lives on `backend` (backend/**, including acceptance tests), `frontend` (frontend/**) and `devops` (platform compose, nginx, scripts). Docs edits, including MASTER_PLAN ticks, go to `main`.
+- Code reaches `main` only through a PR merged with a **merge commit** (no squash: per-member commit history is evidence for judges), before each checkpoint and before the 05:45 feature freeze.
+- Bring `main` into your branch with `git merge origin/main`; never rebase a pushed branch. `git pull --rebase` before every push. Never force-push.
 - After each task run: `cd backend && ruff check . && pytest -q` (backend) or `cd frontend && npm run build` (frontend).
 - When you finish a task, update the checkbox in `docs/MASTER_PLAN.md` §6 and note anything a judge should see.

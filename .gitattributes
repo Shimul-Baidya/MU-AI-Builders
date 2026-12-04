@@ -1,0 +1,2 @@
+# Shell scripts keep LF on every checkout (Windows bash fails on CRLF: "$'\r': command not found").
+*.sh text eol=lf

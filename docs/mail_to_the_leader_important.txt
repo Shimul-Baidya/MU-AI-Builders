@@ -1,0 +1,53 @@
+Dear Team Leader,
+
+Welcome to the On-Campus Grand Finale of AI Builders Hackathon 2026 Powered By Phitron. The final challenge is now live and development has officially started.
+
+Your challenge: CHA-BAGAN OPS AI (An Agentic AI Problem)
+
+1. Problem Statement
+Attached to this email, you can also find it in the shared GitHub repo.
+
+The problem statement may look long at first. That's because it includes architecture diagrams, worked scenarios, and clear, specific explanations of every requirement, so your team doesn't have to guess what is expected. Please read it fully before you start building. The reading map at the start tells you which sections to read first.
+
+2. Problem Statement GitHub Repository
+ https://github.com/LotifurShabbir/pset_final
+
+The repository contains:
+
+the problem statement (PDF and DOCX), with all diagrams in full resolution so you can view them clearly
+
+sample datasets and test scenarios (fixtures/)
+
+a small starter demo showing the shape of the workflow (it is not a solution)
+
+API guidance, acceptance test cases, and configuration examples
+
+submission instructions (docs/SUBMISSION.md)
+
+3. Team Submission Form
+https://forms.gle/T88ztvEnbzEG45xHA (The Team Leader fills it in once.)
+
+Note about the submission form: The submission form will remain open for 24 hours from the official start of the hackathon. Once this 24-hour period has elapsed, the form will automatically close, and no further submissions will be accepted.
+
+Please ensure that your team submits the form within the designated timeframe. Failure to submit the form before the deadline will result in disqualification from the hackathon.
+
+Queries and Requests for Clarification
+Before contacting the problem setter committee, teams are strongly encouraged to carefully read and understand the provided instructions and try to resolve their questions independently.
+
+Please note that understanding the problem statements, interpreting instructions, and finding solutions independently are also essential parts of this hackathon. The problem setter committee has already provided detailed explanations and guidelines covering most aspects of the competition.
+
+However, if your team still has any questions or requires further clarification, you may contact us via email at [phitron.contest.support@gmail.com].
+
+Please use the following email subject format:
+
+Subject: [AI Builders Hackathon 2026] Query - [Your Team Name]
+
+Make sure to include your correct team name in the subject line so that we can easily identify and track queries from individual teams.
+
+We wish your team the very best. Build well, and enjoy the next 24 hours. Thank you for your cooperation.
+
+Best regards,
+Lotifur Shabbir
+Lead Coordinator
+
+On behalf of the Organizing Committee, MU CSE Society | MU CSE Fest 2026
