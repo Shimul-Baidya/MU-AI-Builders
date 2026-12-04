@@ -403,9 +403,235 @@ export const incidentG: Incident = {
   history_count: 12,
 }
 
+const ladderPart1 = (burn: number, state: string): Incident['indicator']['ladder'] => [
+  { tier: 1, long: '1h', short: '5m', factor: 14.4, burn_long: burn, burn_short: burn, state, projected_fire_at: null },
+  { tier: 2, long: '6h', short: '30m', factor: 6, burn_long: null, burn_short: null, state: 'INSUFFICIENT_DATA', projected_fire_at: null },
+  { tier: 3, long: '1d', short: '2h', factor: 3, burn_long: null, burn_short: null, state: 'INSUFFICIENT_DATA', projected_fire_at: null },
+  { tier: 4, long: '3d', short: '6h', factor: 1, burn_long: null, burn_short: null, state: 'INSUFFICIENT_DATA', projected_fire_at: null },
+]
+
+const noExclusions = (sli: number): Incident['indicator']['exclusions'] => [
+  { id: 'canary-route', removed: 0, sli_without: sli, explain: 'removed 0 requests: is_canary' },
+  { id: 'mesh-local-rate-limit', removed: 0, sli_without: sli, explain: 'removed 0 requests: mesh_rejected' },
+  { id: 'retried-attempt', removed: 0, sli_without: sli, explain: 'removed 0 requests: attempt_number > 1' },
+]
+
+const CRASH_POD = 'payments-api-7d9f8c6b5-x4k2p'
+
+/** E: one replica in CrashLoopBackOff. 12 edge errors, 0.4x, no page; the service is not the cause. */
+export const incidentE: Incident = {
+  id: 'INC-0005',
+  title: `One payments-api replica in CrashLoopBackOff (${CRASH_POD})`,
+  status: 'AWAITING_APPROVAL',
+  severity: { level: 'SEV-2', reason: `degradation confined to pod ${CRASH_POD}; edge burn 0.4x < 14.4 (reading: part1)` },
+  reading: 'part1',
+  decision_time: '2026-12-03T02:05:00+06:00',
+  indicator: {
+    service: 'payments-api',
+    measured_at: 'gateway-edge',
+    objective: 0.999,
+    raw: { total: 30000, errors: 12, rate: 0.0004 },
+    exclusions: noExclusions(0.9996),
+    user_visible: { total: 30000, errors: 12, rate: 0.0004, sli: 0.9996 },
+    metric_path_agrees: true,
+    budget: { allowed_failures: 259200, consumed_failures: 12, consumed_pct: 0.0046, remaining_pct: 99.9954 },
+    ladder: ladderPart1(0.4, 'NOT_FIRING'),
+    single_window: { window: '5m', burn: 0.4 },
+  },
+  candidates: [
+    {
+      id: 'cand-1',
+      object: `Pod/${CRASH_POD}`,
+      field: 'status.containerStatuses[0].restartCount',
+      old: '0',
+      new: '7',
+      change: { source: 'k8s_status' },
+      mechanism: 'pod_crashloop',
+      checks: { mechanism: true, direction: true, before_onset: true, binding: true },
+      evidence: ['MET-E5', 'MET-E6', 'LOG-E1', 'SPN-E1'],
+      verdict: 'chosen',
+    },
+  ],
+  ruled_out: [
+    { what: 'payments-api (service-wide)', why: '5/6 replicas Ready; errors come only from one pod (UC)' },
+    { what: 'config change', why: 'no config revision in the lookback window' },
+  ],
+  attribution: {
+    state: 'ATTRIBUTED',
+    candidate_id: 'cand-1',
+    distinguishing_metric: `kube_pod_container_status_restarts_total{pod="${CRASH_POD}"}`,
+    ai: {
+      adapter: 'rules',
+      intent: 'none',
+      narrative: `One replica (${CRASH_POD}) is in CrashLoopBackOff with 7 restarts; its 12 requests failed with UC. Edge burn 0.4x: no page and no budget concern. The service is not the cause; 5 of 6 replicas are healthy.`,
+      unknowns: ['why the container exits (no exit reason in the logs)'],
+    },
+    human: { decision: null },
+  },
+  evidence: {
+    'MET-E5': { kind: 'metric', query: `kube_pod_container_status_restarts_total{pod="${CRASH_POD}"}`, value: 7, adapter: 'fixture' },
+    'MET-E6': { kind: 'metric', query: `kube_pod_status_ready{pod="${CRASH_POD}"}`, value: 0, adapter: 'fixture' },
+    'LOG-E1': { kind: 'log', query: `{service_name="payments-api"} |= "${CRASH_POD}"`, value: 'Back-off restarting failed container (CrashLoopBackOff)', adapter: 'fixture' },
+    'SPN-E1': { kind: 'span', query: `{k8s.pod.name="${CRASH_POD}" && status=error}`, value: 'SERVER span 503, response_flags=UC', adapter: 'fixture' },
+  },
+  blast: { services: ['payments-api'], routes: [], pods: [CRASH_POD], internal_rate: 0.0004, user_visible_rate: 0.0004, amplification: null },
+  plan: {
+    id: 'PLAN-1',
+    actions: [
+      {
+        id: 'ACT-1',
+        ladder_level: 6,
+        action: 'quarantine',
+        target: `Pod/${CRASH_POD}`,
+        args: { pod: CRASH_POD, remove_from_endpoints: true },
+        idempotency: 'non-idempotent',
+        reversible: { value: true, undo: 're-add the pod to the service endpoints' },
+        blast_radius: 'one replica (1 of 6)',
+        autonomy_required: 'L2',
+        safety: [
+          { guard: 'HumanRecencyGuard', result: 'PASS', reason: 'no human change to the target' },
+          { guard: 'EmergencyGuard', result: 'PASS', reason: 'no EMERGENCY- change' },
+          { guard: 'SelfHealOwnershipGuard', result: 'PASS', reason: 'endpoints are not GitOps-managed' },
+          { guard: 'SyncWindowGuard', result: 'PASS', reason: 'no deny window active' },
+          { guard: 'IdempotencyGuard', result: 'HOLD', reason: 'non-idempotent action needs approval' },
+          { guard: 'BlastRadiusGuard', result: 'PASS', reason: 'one replica, inside the incident blast radius' },
+          { guard: 'AutonomyGuard', result: 'HOLD', reason: 'L2 required, L1 effective' },
+          { guard: 'ApprovalGuard', result: 'HOLD', reason: 'awaiting SRE on-call or Platform engineer approval' },
+        ],
+        state: 'HELD',
+      },
+    ],
+    rejected: [{ action: 'rollout_restart payments-api', why: '5 of 6 replicas are healthy; the service is not the cause' }],
+  },
+  saga: [],
+  verification: emptyVerification,
+  agent: { autonomy: 'L1', kill_switch: false, steps: 4, last_guardrail: 'none' },
+  history_count: 7,
+}
+
+/** H: the prior remediation rolled back to a revision with maxConnections=0; ledger panics. No loop: escalate. */
+export const incidentH: Incident = {
+  id: 'INC-0006',
+  title: 'Remediation failed: rollback set ledger-service maxConnections to 0, ledger down',
+  status: 'ESCALATED',
+  severity: { level: 'SEV-1', reason: 'tier 1 firing: long 656.8x / short 656.8x >= 14.4 (reading: part1)' },
+  reading: 'part1',
+  decision_time: '2026-12-03T02:05:00+06:00',
+  indicator: {
+    service: 'payments-api',
+    measured_at: 'gateway-edge',
+    objective: 0.999,
+    raw: { total: 30000, errors: 19704, rate: 0.6568 },
+    exclusions: noExclusions(0.3432),
+    user_visible: { total: 30000, errors: 19704, rate: 0.6568, sli: 0.3432 },
+    metric_path_agrees: true,
+    budget: { allowed_failures: 259200, consumed_failures: 19704, consumed_pct: 7.6, remaining_pct: 92.4 },
+    ladder: ladderPart1(656.8, 'FIRING'),
+    single_window: { window: '5m', burn: 656.8 },
+  },
+  candidates: [
+    {
+      id: 'cand-1',
+      object: 'DestinationRule/ledger-service',
+      field: 'trafficPolicy.connectionPool.tcp.maxConnections',
+      old: '20',
+      new: '0',
+      change: { source: 'remediation', author: 'remediation attempt 1 (roll_back)', committed_at: '2026-12-03T02:02:00+06:00', synced_at: '2026-12-03T02:02:00+06:00' },
+      mechanism: 'upstream_unhealthy',
+      checks: { mechanism: true, direction: true, before_onset: true, binding: true },
+      evidence: ['MET-H3', 'MET-H4', 'LOG-H2', 'SPN-H1'],
+      verdict: 'chosen',
+    },
+    {
+      id: 'cand-2',
+      object: 'DestinationRule/ledger-service',
+      field: 'trafficPolicy.connectionPool.tcp.maxConnections',
+      old: '0',
+      new: '20',
+      change: {
+        source: 'git',
+        sha: 'b7a6c90',
+        author: 'farhana.akter@kolapata.example',
+        committed_at: '2026-12-03T01:20:00+06:00',
+        message: 'set ledger pool cap (previous value was a templating bug)',
+      },
+      mechanism: 'upstream_overflow',
+      checks: { mechanism: false, direction: false, before_onset: true, binding: false },
+      evidence: ['CFG-022'],
+      verdict: 'ruled_out',
+    },
+  ],
+  ruled_out: [{ what: 'b7a6c90 maxConnections 0->20', why: 'it fixed a templating bug; its parent revision (0) is what the rollback restored' }],
+  attribution: {
+    state: 'ATTRIBUTED',
+    candidate_id: 'cand-1',
+    distinguishing_metric: 'envoy_cluster_outlier_detection_ejections_active',
+    ai: {
+      adapter: 'rules',
+      intent: 'automated_remediation',
+      narrative:
+        'The 02:02 rollback restored the prior revision of DestinationRule/ledger-service, which sets maxConnections=0. ledger-service panics ("invalid pool configuration: maxConnections=0"), 0/8 Ready, 8 endpoints ejected (UH). max_remediation_attempts is 1, so no second attempt: escalated with the evidence bundle.',
+      unknowns: ['the last known-good value (20 at b7a6c90, or 200 before the cut)'],
+    },
+    human: { decision: null },
+  },
+  evidence: {
+    'MET-H3': { kind: 'metric', query: 'envoy_cluster_outlier_detection_ejections_active{cluster=~"outbound|8080||ledger-service.*"}', value: 8, adapter: 'fixture' },
+    'MET-H4': { kind: 'metric', query: 'kube_deployment_status_replicas_ready{deployment="ledger-service"}', value: 0, adapter: 'fixture' },
+    'LOG-H2': { kind: 'log', query: '{service_name="ledger-service"} | level="fatal"', value: 'panic: invalid pool configuration: maxConnections=0', adapter: 'fixture' },
+    'SPN-H1': { kind: 'span', query: '{resource.service.name="payments-api" && span.kind=client && status=error}', value: 'CLIENT span to ledger-service, 503 UH', adapter: 'fixture' },
+    'CFG-022': { kind: 'config', query: 'git log -- infra/mesh/destinationrules/ledger-service.yaml', value: 'maxConnections 0 -> 20 (b7a6c90)', adapter: 'fixture' },
+  },
+  blast: { services: ['gateway-edge', 'payments-api', 'ledger-service'], routes: ['/v1/payments/charge', '/v1/payments/refund'], pods: [], internal_rate: 0.6568, user_visible_rate: 0.6568, amplification: null },
+  plan: {
+    id: 'PLAN-2',
+    actions: [
+      {
+        id: 'ACT-1',
+        ladder_level: 7,
+        action: 'escalate',
+        target: 'TEAM-LEDGER on-call',
+        args: { bundle: 'evidence + trajectory', reason: 'max_remediation_attempts reached' },
+        idempotency: 'idempotent',
+        reversible: { value: true, undo: 'n/a (notification)' },
+        blast_radius: 'none',
+        autonomy_required: 'L0',
+        safety: [],
+        state: 'EXECUTED',
+      },
+    ],
+    rejected: [
+      { action: 'roll_back_field to prior revision', why: 'the prior revision is maxConnections=0, the value that panics ledger' },
+      { action: 'retry remediation', why: 'max_remediation_attempts: 1 reached; no loop' },
+      { action: 'rollout_restart payments-api', why: 'payments-api is the victim' },
+    ],
+  },
+  saga: [
+    { step: 'roll_back (attempt 1)', state: 'done', ts: '2026-12-03T02:02:00+06:00', ref: 'maxConnections → 0' },
+    { step: 'verify', state: 'failed', ts: '2026-12-03T02:04:00+06:00', ref: 'ledger 0/8 Ready' },
+    { step: 'escalate', state: 'done', ts: '2026-12-03T02:05:00+06:00', ref: 'TEAM-LEDGER' },
+  ],
+  verification: {
+    cause_removed: false,
+    symptom_resolved: false,
+    series: [
+      { ts: '2026-12-03T02:00:00+06:00', sli: 0.858 },
+      { ts: '2026-12-03T02:01:00+06:00', sli: 0.858 },
+      { ts: '2026-12-03T02:02:00+06:00', sli: 0.55 },
+      { ts: '2026-12-03T02:03:00+06:00', sli: 0 },
+      { ts: '2026-12-03T02:04:00+06:00', sli: 0 },
+      { ts: '2026-12-03T02:05:00+06:00', sli: 0 },
+    ],
+  },
+  agent: { autonomy: 'L1', kill_switch: false, steps: 9, last_guardrail: 'budget: max_remediation_attempts' },
+  history_count: 10,
+}
+
 export const mockIncidents: Record<string, Incident> = {
   A: incidentA,
   B: incidentB,
+  E: incidentE,
   F: incidentF,
   G: incidentG,
+  H: incidentH,
 }

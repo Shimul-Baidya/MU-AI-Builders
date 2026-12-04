@@ -115,7 +115,15 @@ export interface Attribution {
     narrative: string
     unknowns: string[]
   }
-  human: { decision: string | null; actor?: string; role?: string; ts?: string; rationale?: string }
+  human: {
+    decision: string | null
+    actor?: string
+    role?: string
+    ts?: string
+    rationale?: string
+    /** Present after decision "correct": the Owner's corrected cause (stored as a correction for Learn). */
+    correction?: AttributionCorrection
+  }
   missing_evidence?: string[]
   question?: string
 }
@@ -155,6 +163,8 @@ export interface PlanAction {
   autonomy_required: AutonomyLevel | string
   safety: SafetyResult[]
   state: string
+  /** Server-computed hash of `args`; when present the UI sends it back verbatim in approvals. */
+  args_hash?: string
 }
 
 export interface Plan {
@@ -245,4 +255,77 @@ export interface SloConfig {
   exclusions?: { id: string; enabled?: boolean; match?: Record<string, unknown>; [k: string]: unknown }[]
   burn_rate_ladder?: { tier?: number; long: string; short: string; factor: number; action?: string; [k: string]: unknown }[]
   [k: string]: unknown
+}
+
+// ---- Commands (MASTER_PLAN §4.5). Validation order on the server: presence → identifiers →
+// idempotency → authorisation/approval → state preconditions. The UI never decides policy.
+
+/** Fields of a corrected attribution (docs/examples/api/attribution-success.json). */
+export interface AttributionCorrection {
+  object_kind: string
+  object_name: string
+  field: string
+  previous_value: string
+  current_value: string
+  change_event: string
+}
+
+export type AttributionDecisionRequest = {
+  decision: 'confirm' | 'decline' | 'correct'
+  ruled_out: string[]
+  actor: string
+  role: string
+  rationale?: string
+} & Partial<AttributionCorrection>
+
+export interface ApprovalRequest {
+  plan_id: string
+  action_id: string
+  decision: 'approve' | 'reject' | 'escalate'
+  args_hash: string
+  actor: string
+  role: string
+  rationale: string
+}
+
+export interface ActionRequest {
+  plan_id: string
+  action_id: string
+  idempotency_key: string
+  actor: string
+}
+
+/** POST /incidents/{id}/actions result. A replay returns 200 with the original outcome. */
+export interface ActionResult {
+  action_id?: string
+  idempotency_key?: string
+  state?: string
+  replayed?: boolean
+  executed_at?: string
+  actor?: string
+  before?: unknown
+  after?: unknown
+  original?: ActionResult
+  [k: string]: unknown
+}
+
+export interface ClosureRequest {
+  actor: string
+  role: string
+  rationale: string
+}
+
+/** Append-only audit event (GET /history/{entity_id}). */
+export interface HistoryEvent {
+  id?: string
+  seq?: number
+  ts: string
+  type: string
+  entity_id?: string
+  actor?: string
+  role?: string
+  reason?: string
+  before?: unknown
+  after?: unknown
+  detail?: unknown
 }
