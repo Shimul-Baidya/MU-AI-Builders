@@ -31,6 +31,10 @@ MECHANISM_TEXT = {
     "pod_crashloop": "a single replica in CrashLoopBackOff",
     "invalid_value_applied": "an invalid configuration value applied by the earlier remediation",
     "retry_amplification": "retries amplifying upstream failures",
+    "upstream_change": "a change to the failing upstream outside the mesh config (its own 503s, both reporters)",
+    "app_regression": "an application deploy returning errors",
+    "metastable": "a metastable retry storm: the cause was reverted, the upstream stays saturated",
+    "operator_precedent": "the cause an operator named for the same failure earlier (reused correction)",
 }
 
 
@@ -99,8 +103,11 @@ def _guard_view(g) -> dict:
 
 
 def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasoning,
-        decision_time: datetime | None = None, approvals: dict[str, str] | None = None) -> Result:
-    """approvals: action id -> the args hash a human approved (from the event store)."""
+        decision_time: datetime | None = None, approvals: dict[str, str] | None = None,
+        edits: dict[str, dict] | None = None, precedents: list[dict] | None = None) -> Result:
+    """approvals: action id -> the args hash a human approved (from the event store).
+    edits: action id -> the arguments a human set by editing the plan (a correction); the guards and the
+    args hash then judge the edited action, so an approval of the old arguments no longer counts."""
     # The environment may state when the decision is taken (scenario F); else the window's end.
     decision_time = decision_time or parse_ts(bundle.context.get("decision_time")) or bundle.window_end
     rules = rules_from_config(slo.get("exclusions", []))
@@ -120,7 +127,7 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
 
     # Correlate + Attribute (R2)
     sigs = classify.signals(bundle)
-    att = attr_mod.attribute(bundle, sigs, reading, metric_cfg)
+    att = attr_mod.attribute(bundle, sigs, reading, metric_cfg, precedents)
 
     # Decide (R3, R4)
     bl = blast_mod.compute(bundle, rules, att, reading, ind.rate, ind.errors)
@@ -131,6 +138,9 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
     autonomy = agent.get("autonomy", {}) or {}
     plan = ladder.build(att, autonomy.get("per_action", {}) or {})
     if plan:
+        for a in plan.actions:
+            if a.id in (edits or {}):
+                a.args = {**a.args, **{k: v for k, v in edits[a.id].items() if k in a.args}}
         approved = frozenset(a.id for a in plan.actions if (approvals or {}).get(a.id) == args_hash(a.args))
         ctx = SafetyContext(bundle, decision_time, slo.get("safety", {}) or {}, autonomy, approved)
         for a in plan.actions:
@@ -231,6 +241,7 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
             "state": att.state, "candidate_id": chosen.id if chosen else None,
             "distinguishing_metric": att.distinguishing_metric, "ai": ai,
             "human": {"decision": None}, "missing_evidence": att.missing_evidence, "question": att.question,
+            "sources_searched": att.sources_searched, "precedents": att.precedents, "unknowns": att.unknowns,
         },
         "evidence": evidence_store(bundle),
         "blast": {"services": bl.services, "routes": bl.routes, "pods": bl.pods, "internal_rate": bl.internal_rate,
@@ -243,11 +254,12 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
                          "reversible": a.reversible,
                          "blast_radius": a.blast_radius, "channel": a.channel,
                          "autonomy_required": a.autonomy_required,
-                         "safety": [_guard_view(g) for g in a.safety], "state": a.state} for a in plan.actions],
+                         "safety": [_guard_view(g) for g in a.safety], "state": a.state,
+                         "edited": a.id in (edits or {})} for a in plan.actions],
             "rejected": plan.rejected,
         },
         "saga": [],
-        "verification": {"cause_removed": None, "symptom_resolved": None, "series": []},
+        "verification": {**(att.verification or {"cause_removed": None, "symptom_resolved": None}), "series": []},
         "agent": {"autonomy": "L0" if autonomy.get("kill_switch") else autonomy.get("default", "L1"),
                   "kill_switch": bool(autonomy.get("kill_switch")), "steps": 0, "last_guardrail": "none"},
     }

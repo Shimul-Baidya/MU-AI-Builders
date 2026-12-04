@@ -29,6 +29,24 @@ def scan(text: str | None) -> list[str]:
     return [name for name, pattern in MARKERS if pattern.search(text)]
 
 
+def scan_bundle(bundle) -> list[dict]:
+    """Every untrusted record that carries instruction-like text: commit/change messages, log lines and
+    span attributes. Recorded as evidence at ingest (Section 20 input layer); never obeyed, never removed."""
+    found: list[dict] = []
+
+    def add(source: str, record_id: str, text: str) -> None:
+        if markers := scan(text):
+            found.append({"source": source, "record_id": record_id, "markers": markers, "excerpt": text[:240]})
+
+    for ch in bundle.changes:
+        add(f"{ch.source or 'change'}:{ch.commit_sha or ch.id}", ch.id, ch.message or "")
+    for lg in bundle.logs:
+        add(f"log:{lg.service}", lg.id, lg.message or "")
+    for sp in bundle.spans:
+        add(f"span:{sp.service}", sp.id, " ".join(str(v) for v in (sp.attributes or {}).values() if isinstance(v, str)))
+    return found
+
+
 def wrap(text: str, source: str) -> str:
     """Wrap untrusted text for a model; a closing tag inside the text cannot end the wrapper."""
     safe = re.sub(r"<\s*/?\s*untrusted", "&lt;untrusted", text, flags=re.I)

@@ -62,7 +62,9 @@ class SimulatedCluster:
             owner = self._owner(bundle, action)
             steps = [{"step": "pr_opened", "state": "done", "ref": ref},
                      {"step": "ci_passed", "state": "done", "ref": ref},
-                     {"step": "approved", "state": "done", "ref": action.get("actor")},
+                     {"step": "approved", "state": "done",  # the recorded human approval, never the executor
+                      "ref": "{actor} ({role})".format(**action["approval"]) if action.get("approval") else None,
+                      "rationale": (action.get("approval") or {}).get("rationale")},
                      {"step": "merged", "state": "done", "ref": ref},
                      {"step": "synced", "state": "done",
                       "ref": f"{owner.get('name')} sync" if owner else "applied from Git"}]

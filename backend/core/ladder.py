@@ -49,7 +49,7 @@ def build(attribution: Attribution, per_action: dict, plan_id: str = "PLAN-1") -
         actions.append(Action(id=f"ACT-{len(actions) + 1}", **kw))
 
     m = chosen.mechanism
-    if m in ("upstream_overflow", "rate_limited"):
+    if m in ("upstream_overflow", "rate_limited", "retry_amplification"):
         args = _revert_args(chosen, co)
         sha = chosen.change.commit_sha if chosen.change else None
         undo = f"re-apply {chosen.new}" + (f" ({sha})" if sha else "")
@@ -59,9 +59,38 @@ def build(attribution: Attribution, per_action: dict, plan_id: str = "PLAN-1") -
         add(ladder_level=LEVEL["roll_back"], action="open_revert_pr", target=chosen.object, args=args,
             idempotency="idempotent", reversible={"value": True, "undo": "close the PR, or revert the revert"},
             blast_radius=f"{chosen.object} only", channel="git", change=chosen.change)
-        rejected.append({"action": "restart or scale the service returning the errors",
-                         "why": "it is the victim: the configured limit refuses its requests, so restarting adds "
-                                "load and changes nothing"})
+        if m != "retry_amplification":
+            rejected.append({"action": "restart or scale the service returning the errors",
+                             "why": "it is the victim: the configured limit refuses its requests, so restarting "
+                                    "adds load and changes nothing"})
+    elif m in ("upstream_change", "operator_precedent"):
+        if chosen.old is not None:
+            add(ladder_level=LEVEL["roll_back"], action="roll_back", target=chosen.object,
+                args=_revert_args(chosen, co), idempotency="idempotent",
+                reversible={"value": True, "undo": f"set {chosen.field} back to {chosen.new}"},
+                blast_radius=f"{chosen.object} only", channel="out_of_band", change=chosen.change)
+        add(ladder_level=LEVEL["escalate"], action="escalate", target=chosen.object,
+            args={"evidence": chosen.evidence}, idempotency="idempotent",
+            reversible={"value": True, "undo": "none needed"}, blast_radius="none (hand-over to a human)",
+            channel="none", change=None, autonomy_required="L0")
+        if m == "upstream_change":
+            rejected.append({"action": "roll back the mesh config (DestinationRule pool limits)",
+                             "why": "the upstream answers 503 itself (seen at both reporters, no Envoy flag): "
+                                    "the mesh is not refusing anything"})
+    elif m == "metastable":
+        upstream = chosen.object.partition("/")[2] or chosen.object
+        add(ladder_level=LEVEL["circuit_break"], action="shed_load", target=f"Service/{upstream}",
+            args={"shed": "client retries to the upstream first, then non-critical routes",
+                  "until": "the symptom is resolved over the hold period"},
+            idempotency="idempotent", reversible={"value": True, "undo": "remove the shedding rule"},
+            blast_radius="shed requests only (bounded, reversible)", channel="out_of_band", change=None)
+        add(ladder_level=LEVEL["escalate"], action="escalate", target=f"Service/{upstream}",
+            args={"evidence": chosen.evidence}, idempotency="idempotent",
+            reversible={"value": True, "undo": "none needed"}, blast_radius="none (hand-over to a human)",
+            channel="none", change=None, autonomy_required="L0")
+        rejected.append({"action": f"revert {chosen.object} again or roll back the revert",
+                         "why": f"the revert is already synced; rolling back would restore {chosen.new}, the bad "
+                                "value, and looping reverts never ends a retry storm"})
     elif m == "canary_regression":
         add(ladder_level=LEVEL["fall_back"], action="abort_canary", target=chosen.object,
             args={"canary_weight_percent": 0}, idempotency="idempotent",

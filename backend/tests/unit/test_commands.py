@@ -121,10 +121,15 @@ def test_self_heal_refuses_out_of_band_and_git_path_recovers(api):
     resumed = api.post(f"/api/incidents/{v['id']}/resume", json={"rationale": "taking over"}, headers=SRE)
     assert resumed.status_code == 200
     pr = action(api.get(f"/api/incidents/{v['id']}").json(), "open_revert_pr")
+    r = execute(api, v, pr, key="k-pr-unapproved")  # #54: every R11 Git remediation waits for a human (L1)
+    assert r.status_code == 409 and r.json()["error"] == "APPROVAL_REQUIRED"
+    assert approve(api, v, pr).status_code == 200
     assert execute(api, v, pr).status_code == 202
     drain()
     v2 = api.get(f"/api/incidents/{v['id']}").json()
     assert [s["step"] for s in v2["saga"]][-1] == "synced"
+    approved = next(s for s in v2["saga"] if s["step"] == "approved")
+    assert approved["ref"] == "sre-demo (sre-oncall)" and approved["rationale"] == "reviewed"
     ver = api.post(f"/api/incidents/{v['id']}/verification", json={}, headers=SRE).json()
     assert ver["recovered"] is True
 

@@ -99,7 +99,6 @@ def test_level_change_is_validated_and_recorded(platform, replays, agent_state):
     assert changed[-1].get("actor"), "with who made it"
 
 
-@pytest.mark.xfail(reason="#51: at L2 an L2 action is READY without approval", strict=False)
 def test_same_action_held_at_L2_and_ready_at_L3(platform, replays, agent_state):
     """§20 judges' check: the same idempotent action is held at L2 (needs approval) and runs at L3."""
     view = view_for(replays, lambda c, d: bool(oracle.active_canary_routes(d)))

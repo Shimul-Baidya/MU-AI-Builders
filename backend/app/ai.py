@@ -196,7 +196,7 @@ class Sardar:
         """Put the stored AI answer on the view when it matches the current facts; label everything else."""
         rules_ai = view["attribution"]["ai"]
         ai_events = [e for e in events if e["type"] in AI_EVENTS]
-        view["agent"]["steps"] = len(ai_events)
+        view["agent"]["steps"] = view["agent"].get("steps", 0) + len(ai_events)  # explain calls + agent steps
         rejected = [e for e in ai_events if e["type"] == "guardrail_rejected"]
         if rejected:
             view["agent"]["last_guardrail"] = "; ".join(rejected[-1]["payload"].get("reasons") or [])

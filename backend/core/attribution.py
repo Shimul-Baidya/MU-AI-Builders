@@ -34,6 +34,8 @@ OVERFLOW_SIGNAL = {  # which counter distinguishes a pool overflow, per reading
     "part1": ("envoy_cluster_upstream_cx_overflow", "envoy_cluster_upstream_rq_pending_overflow"),
     "corrected": ("envoy_cluster_upstream_rq_pending_overflow", "envoy_cluster_upstream_cx_overflow"),
 }
+MESH_KINDS = {"DestinationRule", "VirtualService", "Gateway", "Sidecar", "EnvoyFilter", "PeerAuthentication"}
+WRITE_VERBS = {"create", "update", "patch", "delete", "apply", "replace"}
 FAILURE_MODES = {"upstream_overflow", "no_healthy_upstream", "upstream_timeout", "rate_limited",
                  "retry_exhausted", "upstream_error", "upstream_connection_termination",
                  "pod_crashloop", "service_crash", "canary_errors", "pod_not_ready", "service_down"}
@@ -71,6 +73,28 @@ class Attribution:
     unknowns: list[str] = field(default_factory=list)
     question: str | None = None
     onset: datetime | None = None
+    sources_searched: list[dict] = field(default_factory=list)
+    verification: dict | None = None  # observed in telemetry when a revert already reached the cluster
+    precedents: list[dict] = field(default_factory=list)  # earlier operator corrections that shaped this decision
+
+
+def stem(service: str) -> str:
+    """'ledger-service' -> 'ledger': how flags, configmaps and file names refer to a service."""
+    return service.split("-")[0].lower()
+
+
+def is_write(ch: ChangeEvent) -> bool:
+    """A Kubernetes read (get/list/watch) is not a change."""
+    return ch.source != "k8s_audit" or str(ch.extra.get("verb", ch.field)).lower() in WRITE_VERBS
+
+
+def _sources(bundle: Bundle) -> list[dict]:
+    out: dict[str, dict] = {}
+    for ch in bundle.changes:
+        row = out.setdefault(ch.source, {"source": ch.source, "events": 0, "writes": 0})
+        row["events"] += 1
+        row["writes"] += int(is_write(ch))
+    return [out[k] for k in sorted(out)]
 
 
 def _num(v) -> float | None:
@@ -114,12 +138,17 @@ def _symptom_metrics(bundle: Bundle, metric_cfg: dict) -> list[str]:
             and not ({"rollout", "status"} & set(m.labels))]
 
 
-def attribute(bundle: Bundle, sigs: list[Signal], reading: str, metric_cfg: dict) -> Attribution:
+def attribute(bundle: Bundle, sigs: list[Signal], reading: str, metric_cfg: dict,
+              precedents: list[dict] | None = None) -> Attribution:
+    """precedents: earlier operator corrections from other incidents ({object, field, incident_id, actor, ts,
+    rationale}); R14 "reuse operator corrections". They rank a matching candidate first, or supply one when
+    the rules found none, and every use is named in the result. They never override a guard."""
     failed = [r.ts for r in bundle.requests if r.failed]
     onset = min(failed) if failed else bundle.window_start
     symptom = _symptom_metrics(bundle, metric_cfg)
     cands: list[Candidate] = []
     used: set[str] = set()
+    ruled_out: list[dict] = []
 
     def before_onset(ch: ChangeEvent | None) -> bool:
         eff = _effective(ch) if ch else None
@@ -219,12 +248,90 @@ def attribute(bundle: Bundle, sigs: list[Signal], reading: str, metric_cfg: dict
                                 "before_onset": True, "binding": bool(crash_sigs)},
                                _evidence_for(crash_sigs, bundle, None, symptom), 1))
 
-    # Choose: valid, non-amplifier candidates; earliest stage, then most recent.
-    pool = [c for c in cands if c.valid and c.mechanism != "retry_amplification"]
-    pool.sort(key=lambda c: (c.stage, -(_effective(c.change).timestamp() if c.change and _effective(c.change)
-                                        else 0)))
+    # 7. Genuine 5xx from an upstream (no Envoy flag, seen at both reporters): the upstream answered with
+    #    an error itself, so the mesh limits are not the cause. Look for a change to that service made
+    #    outside the mesh config (a feature flag, a configmap patch, its own manifest), in any source.
+    genuine = {s.upstream for s in sigs if s.mode == "upstream_error" and s.upstream and s.reporter == "destination"
+               and s.kind == "metric"}
+    for host in sorted(genuine):
+        host_sigs = [s for s in sigs if s.mode == "upstream_error" and s.upstream == host]
+        for ch in bundle.changes:
+            if (ch.id in used or not is_write(ch) or ch.object_kind in MESH_KINDS
+                    or stem(host) not in f"{ch.object_name} {ch.path or ''}".lower()):
+                continue
+            known = ch.previous_value is not None or ch.current_value is not None
+            add(ch.object_ref, ch.field or "content", ch.previous_value, ch.current_value, ch, "upstream_change",
+                {"mechanism": True, "direction": True, "before_onset": before_onset(ch), "binding": True},
+                host_sigs, stage=1 if known else 2)
+
+    # 9. A revert already merged and synced, yet the upstream keeps answering 5xx: the cause is removed and
+    #    the symptom persists (metastable: retries keep it saturated). Never re-revert; shed load, hand over.
+    observed = None
+    for rev in bundle.changes:
+        m = re.match(r'^Revert "(?P<orig>.+?)"', rev.message or "")
+        if rev.source != "git" or not m or rev.object_name not in genuine:
+            continue
+        orig = next((c for c in bundle.changes if c.source == "git" and c.message == m["orig"]
+                     and c.object_ref == rev.object_ref and c.field == rev.field), None)
+        sync = next((c for c in bundle.changes if c.source == "gitops" and rev.commit_sha
+                     and c.commit_sha == rev.commit_sha), None)
+        if not orig or not sync:
+            continue
+        host_sigs = [s for s in sigs if s.mode == "upstream_error" and s.upstream == rev.object_name]
+        cands[:] = [c for c in cands if not (c.change and c.change.id in (orig.id, rev.id))]  # read as one chain
+        for n, c in enumerate(cands, start=1):
+            c.id = f"cand-{n}"
+        add(orig.object_ref, orig.field, orig.previous_value, orig.current_value, orig, "metastable",
+            {"mechanism": True, "direction": True, "before_onset": True, "binding": True}, host_sigs, stage=0)
+        used.update({rev.id, sync.id})
+        ruled_out.append({"what": f"{rev.commit_sha} {rev.object_ref} {rev.field} {rev.previous_value}->"
+                                  f"{rev.current_value}",
+                          "why": f"the revert itself: merged and synced ({sync.commit_sha} at "
+                                 f"{sync.committed_at.isoformat() if sync.committed_at else '?'}); reverting it "
+                                 f"again would restore the bad value {orig.current_value}"})
+        failing = sum(s.value or 0 for s in host_sigs)
+        observed = {"cause_removed": True, "symptom_resolved": False, "observed": True,
+                    "why": f"revert {rev.commit_sha} of {orig.commit_sha} is synced, yet {rev.object_name} still "
+                           f"answers 503 at both reporters ({failing:,.0f} in the decision window): a metastable "
+                           "retry storm keeps it saturated after the cause is gone"}
+
+    # 8. App deploys (an image rolled out) before the onset: an app regression shows as application 5xx at
+    #    both reporters. Ranked always; valid only when that evidence exists for the deployed service.
+    for ch in bundle.changes:
+        image = ch.extra.get("image")
+        if not image or ch.id in used or not before_onset(ch):
+            continue
+        app = str(image).split(":")[0]
+        app_sigs = [s for s in sigs if s.mode == "upstream_error" and s.upstream == app and s.kind == "metric"]
+        add(f"Deployment/{app}", "image", ch.previous_value, str(image), ch, "app_regression",
+            {"mechanism": bool(app_sigs), "direction": True, "before_onset": True, "binding": bool(app_sigs)},
+            app_sigs, stage=3)
+
+    # 10. Earlier operator corrections (R14). A matching candidate is ranked first; when no candidate names
+    #     that object and field, a change event that does becomes one, labelled as coming from the human.
+    used_precedents: list[dict] = []
+    for p in precedents or []:
+        hit = [c for c in cands if c.object == p.get("object") and c.field == p.get("field")]
+        if not hit:
+            for ch in bundle.changes:
+                if ch.object_ref == p.get("object") and ch.field == p.get("field") and is_write(ch):
+                    add(ch.object_ref, ch.field, ch.previous_value, ch.current_value, ch, "operator_precedent",
+                        {"mechanism": True, "direction": True, "before_onset": before_onset(ch), "binding": True},
+                        [], stage=4)
+                    hit = [cands[-1]]
+                    break
+        for c in hit:
+            c.checks["precedent"] = True
+        if hit:
+            used_precedents.append({**p, "candidate_id": hit[0].id})
+
+    # Choose: valid, non-amplifier candidates; a human's earlier correction first, then earliest stage, then the
+    # most recent.
+    # an operator who named an amplifier as the cause before overrides that heuristic (labelled below)
+    pool = [c for c in cands if c.valid and (c.mechanism != "retry_amplification" or c.checks.get("precedent"))]
+    pool.sort(key=lambda c: (not c.checks.get("precedent"), c.stage,
+                             -(_effective(c.change).timestamp() if c.change and _effective(c.change) else 0)))
     chosen = pool[0] if pool else None
-    ruled_out: list[dict] = []
     for c in cands:
         if c is chosen:
             c.verdict = "chosen"
@@ -237,7 +344,7 @@ def attribute(bundle: Bundle, sigs: list[Signal], reading: str, metric_cfg: dict
             c.why = "retries amplify failures (more attempts, more load); they do not originate them"
         elif not c.valid or chosen:
             c.verdict = "ruled_out"
-            c.why = _why_not(c, chosen)
+            c.why = _why_not(c, chosen, sigs)
             ruled_out.append({"what": _label(c), "why": c.why, "candidate_id": c.id})
     for ch in bundle.changes:
         if ch.id not in used:
@@ -263,6 +370,14 @@ def attribute(bundle: Bundle, sigs: list[Signal], reading: str, metric_cfg: dict
                 unknowns.append(f"no {need} evidence links directly to this cause")
         state = "ATTRIBUTED"
         question = None
+        for p in used_precedents:
+            if p["candidate_id"] == chosen.id:
+                unknowns.append(f"ranked by an earlier correction: {p.get('actor')} ({p.get('role')}) named "
+                                f"{p.get('object')} {p.get('field')} on {p.get('incident_id')} at {p.get('ts')}"
+                                + ("; no failure mechanism was observed for it here, so confirm or correct it"
+                                   if chosen.mechanism == "operator_precedent" else
+                                   "; the rules read retries as an amplifier, not an origin: confirm or correct it"
+                                   if chosen.mechanism == "retry_amplification" else ""))
     else:
         state = "NEEDS_REVIEW"
         genuine = sorted({s.upstream for s in sigs if s.mode == "upstream_error" and s.upstream
@@ -276,10 +391,27 @@ def attribute(bundle: Bundle, sigs: list[Signal], reading: str, metric_cfg: dict
             missing.append("a log line that names the failure mode")
         if not cands:
             missing.append("any change event on an object the evidence points at")
+        for host in genuine:
+            deps = sorted({f"{k}={v}" for lg in bundle.logs if lg.service == host
+                           for k, v in lg.fields.items() if k.startswith("db.")})
+            said = next((lg.message for lg in bundle.logs if lg.service == host and lg.level in ("error", "fatal")),
+                        "")
+            if deps or said:
+                missing.append(f"{host}'s own dependency: {', '.join(deps) or 'unnamed'} ({said[:80]}). The cause "
+                               "is outside the mesh: the 503s are its own answers, seen at both reporters with no "
+                               "Envoy flag; a mesh config rollback would change nothing")
+        for ch in bundle.changes:
+            if ch.source == "git" and str(ch.commit_sha or "unknown").lower() == "unknown":
+                missing.append(f"the change at {ch.committed_at.isoformat() if ch.committed_at else '?'} in "
+                               f"{ch.repository or ch.source}: its commit history was rewritten ({ch.message}), so "
+                               "the object, field and values are unknown")
+        for gap in bundle.context.get("scrape_gaps") or []:
+            missing.append(f"metrics: scrape gap, no data from {gap['from']} to {gap['to']} ({gap['series']} series)")
         question = ("Which change or dependency explains the failures? The evidence does not support a specific "
                     "object, field and value.")
     return Attribution(state, cands, chosen, ruled_out, _distinguishing(bundle, chosen, reading),
-                       missing, unknowns, question, onset)
+                       missing, unknowns, question, onset, _sources(bundle),
+                       observed if chosen and chosen.mechanism == "metastable" else None, used_precedents)
 
 
 def _kind(bundle: Bundle, eid: str) -> str:
@@ -297,7 +429,16 @@ def _label(c: Candidate) -> str:
     return f"{ref} {c.object} {c.field} {c.old}->{c.new}".strip()
 
 
-def _why_not(c: Candidate, chosen: Candidate | None) -> str:
+def _why_not(c: Candidate, chosen: Candidate | None, sigs: list[Signal] = ()) -> str:
+    if c.mechanism == "app_regression" and not c.checks["mechanism"]:
+        if any(s.mode == "upstream_overflow" and s.reporter == "source" for s in sigs):
+            return ("discriminator: the 503s carry Envoy flag UO at reporter=source (the caller's own sidecar "
+                    "refused them; the upstream never saw them). An app deploy would show application 503s at "
+                    "both reporters with no flag, and those are absent")
+        return "no application 5xx from the deployed service at both reporters"
+    if c.mechanism == "upstream_change" and chosen and chosen is not c:
+        return (f"also touches the failing service, but {_label(chosen)} has a recorded before/after value; "
+                "this one's diff is not recorded (check it by hand)")
     if not c.checks["mechanism"]:
         return "the evidence does not show this mechanism"
     if not c.checks["direction"]:
