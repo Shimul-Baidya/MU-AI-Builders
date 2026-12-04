@@ -50,7 +50,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-13 | R7, R8 (test basis) | The organisers' telemetry stack ingests scenario I; counters backfill; the split-sampler and Collector-outage faults reproduce. The platform does not read the stack yet | measured (stack only) | 20:20–20:25, 4 Dec, same |
 | EV-14 | R1–R6, R12 | The checkpoint 2 demo order works end to end in the browser with live Gemini | simulated | 23:26, 4 Dec, `bdbbdf2` |
 | EV-15 | R1–R6, R12 | All eight Part I cases clicked through in the browser, each to its expected end state; Gemini latency measured | simulated (fixtures, simulated cluster); latency measured | 00:14–00:57, 5 Dec, `7333baa` |
-| EV-16 | R17, §14 CI, ADR-006 | One command runs every gate; a smoke test shows the stack serving A–H and refusing unsafe commands; an automated worker kill applies the queued action once | measured (remediation simulated); CI on GitHub not run | 02:52, 5 Dec, `772a688` + uncommitted devops files |
+| EV-17 | R17, §14 CI, ADR-007 | One command runs every gate; a smoke test shows the stack serving A–H and refusing unsafe commands; an automated worker kill applies the queued action once | measured (remediation simulated); CI on GitHub not run | 02:52, 5 Dec, `772a688` + uncommitted devops files |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
@@ -350,8 +350,8 @@ Each entry states: **requirement · label · environment · workload · steps ·
 - **Defects found:** #64 (a rejected action stays HELD and can be approved again), #65 (B's ruled-out text says stable traffic is inside its objective; it burns 7×), #66 (Lab override hint offers a sha that is refused; long fallback label overflows). Take over answers `NOT_IMPLEMENTED` against the real API (agent loop not built, Known limitations).
 - **Limitations:** one pass per case on one laptop, without the live model; recovery is computed by the simulator.
 
-### EV-16 · Quality gates, stack smoke test and worker chaos test
-- **Requirement:** R17, 14A; Section 14 (optional CI job); ADR-006.
+### EV-17 · Quality gates, stack smoke test and worker chaos test
+- **Requirement:** R17, 14A; Section 14 (optional CI job); ADR-007.
 - **Label:** measured on one laptop; remediation simulated.
 - **Environment:** Apple M1, 8 GB, macOS 15.5, Docker 29.6.1. Working tree on `772a688` plus the checkpoint 3 devops files, not yet committed at the time of the run.
 - **Steps:** `bash scripts/preflight.sh`; `python3 scripts/smoke_stack.py`; `bash scripts/kill_one_api.sh --instance 1 --restore`; `python3 scripts/chaos_worker.py`.
@@ -364,3 +364,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - `actionlint` 1.7.7 reports no problems in the CI workflow. A clean Python 3.11 environment from `backend/requirements.txt` passes the gates.
 - **Defects found and fixed:** the guardrail did not block dropping the append-only trigger (caught by its test); the smoke test could start before `api-2` was up.
 - **Limitations:** the CI workflow has not run on GitHub. The agent guardrail matches command text only and can also block harmless text. The platform still does not read the telemetry stack.
+- **Update (05:36–05:45, 5 Dec):**
+  - CI passed on GitHub on `dev-ops` `c729dee` (push and pull-request runs, jobs `gates` and `stack`).
+  - `backend` `78be52b` combined with the devops files in a temporary folder (not a commit): backend 426 passed, 20 skipped, 1 expected failure; stack smoke 0 failed, including the agent's runbooks loaded and an automatic run leaving a proposal; worker chaos 0 failed; API kill 20 of 20.
+  - **Defects found and fixed:** the platform stack did not mount `skills/`; `kill_one_api.sh`, falling back to host mode, killed Docker Desktop, and now refuses to kill a Docker process.

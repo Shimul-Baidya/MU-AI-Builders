@@ -23,7 +23,7 @@ Nothing in this plan adds to or replaces the product's runtime guardrails.
 | 4 | Guardrails for repo agents: a pre-tool hook that blocks dangerous commands | Unit tests: blocked cases blocked, normal work allowed | ✅ done |
 | 5 | Skills: runbooks an agent can follow (`.claude/skills/`) | Every file and command they name exists and runs | ✅ done |
 | 6 | Container hardening in the platform stack | Rebuilt stack passes smoke, API kill and worker kill tests | ✅ done |
-| 7 | Records: ADR-006, C4, runbook, evidence | Claims match the test output | ✅ done |
+| 7 | Records: ADR-007, C4, runbook, evidence | Claims match the test output | ✅ done |
 
 ## Not in these chunks
 
@@ -40,7 +40,7 @@ Nothing in this plan adds to or replaces the product's runtime guardrails.
 | 4 Agent guardrail | `scripts/tests/test_agent_guard.py` | passed after fixing one gap |
 | 5 Skills | `scripts/tests/test_agent_skills.py` | passed |
 | 6 Hardening and chaos test | rebuilt stack: smoke, API kill (20/20), worker kill | passed; applied once |
-| 7 Records | ADR-006, C4, runbook, EV-16 | written |
+| 7 Records | ADR-007, C4, runbook, EV-17 | written |
 
 ## What to show the judges (60 seconds)
 
@@ -55,9 +55,15 @@ Nothing in this plan adds to or replaces the product's runtime guardrails.
 
 ## Git steps for Nabin
 
-New: `.claude/`, `.github/workflows/ci.yml`, `scripts/preflight.sh`, `scripts/secret_scan.py`, `scripts/smoke_stack.py`, `scripts/chaos_worker.py`, `scripts/tests/`, `docs/adr/ADR-006-guardrails-for-repo-agents.md`, `docs/team/CP3_NABIN.md`.
+New: `.claude/`, `.github/workflows/ci.yml`, `scripts/preflight.sh`, `scripts/secret_scan.py`, `scripts/smoke_stack.py`, `scripts/chaos_worker.py`, `scripts/tests/`, `docs/adr/ADR-007-guardrails-for-repo-agents.md`, `docs/team/CP3_NABIN.md`.
 Changed: `stack/compose.platform.yml`, `docs/EVIDENCE.md`, `docs/c4.md`, `docs/adr/README.md`, `docs/team/STACK_RUNBOOK.md`, `docs/team/NABIN_WORKLOG.md`, `docs/MASTER_PLAN.md`.
 
 - Commit and merge **before the 05:45 feature freeze**. After 08:00 nothing in code or config may change.
 - After pushing, open the Actions tab and check that `ci` is green before claiming it.
 - Tell teammates: the repo now has a Claude Code hook that blocks force-push, rebase, reading `.env` and similar.
+
+## After Shimul's push (05:36–05:45)
+- My record is now **ADR-007**; ADR-006 is Shimul's agent record. C4 has the agent loop (3b) and no longer mentions Ollama.
+- The `r17-kill-test` skill is Shimul's version. The stack mounts `skills/`. The smoke test checks the agent.
+- CI passed on GitHub at `c729dee`. Combined with `backend` `78be52b`: tests, smoke, worker kill and API kill passed (EV-17).
+- Merged with `main`: both ADR rows kept (006 and 007); Sher's EV-14 and EV-15, Shimul's EV-16, mine is EV-17.

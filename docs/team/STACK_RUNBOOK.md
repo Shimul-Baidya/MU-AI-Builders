@@ -182,7 +182,11 @@ python3 scripts/chaos_worker.py       # kills the worker, queues an approved act
 bash scripts/preflight.sh             # every quality gate; --quick skips the new seed and UI build
 ```
 
-Both tests add incidents to the running database, so run them before resetting for a demo. Results: `docs/EVIDENCE.md` EV-16. CI runs the same scripts (`.github/workflows/ci.yml`).
+Both tests add incidents to the running database, so run them before resetting for a demo. Results: `docs/EVIDENCE.md` EV-17. CI runs the same scripts (`.github/workflows/ci.yml`).
+
+**Before any demo:** `POST /autonomy` and the kill switch rewrite `config/agent.yaml`, which the stack mounts from your checkout. Follow `.claude/skills/demo-reset` and check autonomy is L1 and the kill switch is off.
+
+**Another compose project name:** export `COMPOSE_PROJECT_NAME` before running the kill or chaos scripts, or they will not find the containers.
 
 ## 4. Telemetry stack and scenario I replay (R7, T3-N1)
 

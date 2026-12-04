@@ -9,6 +9,6 @@ Statement Section 19 asks for five ADRs, including one on how remediation avoids
 | [ADR-003](ADR-003-guardrails-outside-the-model.md) | Guardrails are code outside the model. The model only proposes. | R15, R16, scenarios Q and R, **required ADR** |
 | [ADR-004](ADR-004-event-sourcing-outbox-sqlite-wal.md) | Event sourcing and a transactional outbox on one shared SQLite file in WAL mode | R5, R17, Section 9, 14A |
 | [ADR-005](ADR-005-part1-vs-corrected-reading.md) | A configurable `reading` (Part I or corrected) and an explicit assumption for the missing long window | R1, Section 17 errata #1 to #6 |
-| [ADR-006](ADR-006-guardrails-for-repo-agents.md) | The agents that build and operate the platform get skills, a code guardrail, one set of gates and CI | Section 20 principle, R17, Section 14 (CI) |
+| [ADR-007](ADR-007-guardrails-for-repo-agents.md) | The agents that build and operate the platform get skills, a code guardrail, one set of gates and CI | Section 20 principle, R17, Section 14 (CI) |
 
 Format: context, decision, consequences, alternatives considered, and how we check it. "Planned" marks a check whose test or demo is not built yet; the task ID says who builds it.

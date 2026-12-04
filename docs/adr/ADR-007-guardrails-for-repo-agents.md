@@ -1,4 +1,4 @@
-# ADR-006: Guardrails, skills and gates for the agents that build and operate the platform
+# ADR-007: Guardrails, skills and gates for the agents that build and operate the platform
 
 | | |
 |---|---|
@@ -52,4 +52,4 @@
 - `scripts/tests/test_agent_guard.py`: blocked commands are blocked, normal work is allowed, bad input is refused.
 - `scripts/tests/test_agent_skills.py`: every skill has front matter and every file it names exists.
 - `scripts/tests/test_secret_scan.py`: planted keys are found and never printed.
-- `scripts/smoke_stack.py`, `scripts/chaos_worker.py`: refusals and exactly-once execution seen from outside the running stack (`docs/EVIDENCE.md` EV-16).
+- `scripts/smoke_stack.py`, `scripts/chaos_worker.py`: refusals and exactly-once execution seen from outside the running stack (`docs/EVIDENCE.md` EV-17).
