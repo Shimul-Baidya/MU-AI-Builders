@@ -21,7 +21,19 @@
 
 name: cha-bagan-platform
 
+# Container guardrails, applied to every service: no privilege escalation, bounded memory and
+# process count (a runaway process cannot take the demo laptop down), rotated logs.
+x-limits: &limits
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
 x-backend: &backend
+  <<: *limits
+  init: true                                     # forwards signals and reaps child processes (git)
+  mem_limit: 512m
   build:
     context: ..                                  # repo root
     dockerfile: stack/platform/Dockerfile
@@ -97,6 +109,8 @@ services:
       OTEL_RESOURCE_ATTRIBUTES: service.instance.id=worker-1
 
   lb:
+    <<: *limits
+    mem_limit: 128m
     image: nginx:1.27.2-alpine                   # same pinned version as the organisers' stack/README.md
     ports: ["8080:8080"]
     volumes:
