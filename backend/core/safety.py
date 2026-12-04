@@ -167,16 +167,25 @@ class AutonomyGuard(Guard):
     name = "AutonomyGuard"
 
     def check(self, a, ctx):
+        """Section 20. An action's level (config autonomy.per_action) is the most autonomy the agent ever
+        has for it; the operator's level can only lower that. Below L3 a named human approves each action
+        (L1 suggest, L2 act with approval); only at L3 may an idempotent, reversible, allowlisted action
+        run within guardrails. Every R11 Git remediation stays L1, so it always waits for a human."""
         cfg = ctx.autonomy_cfg
         current = "L0" if cfg.get("kill_switch") else str(cfg.get("default", "L1"))
-        required = a.autonomy_required
-        if required == "L0":
+        ceiling = a.autonomy_required
+        if ceiling == "L0":
             return self.ok("hand-over to a human is always allowed")
         rank = {level: i for i, level in enumerate(LEVELS)}
-        if rank.get(required, len(LEVELS)) <= rank.get(current, 0):
-            return self.ok(f"requires {required}; the agent runs at {current}")
-        return GuardResult(self.name, "HOLD", f"requires {required}; the agent runs at {current}"
-                           + (" (kill switch on)" if cfg.get("kill_switch") else ""), "sre-oncall")
+        effective = min(current, ceiling, key=lambda level: rank.get(level, 0))
+        if effective == "L3":
+            return self.ok(f"L3 for {a.action}: idempotent, reversible, allowlisted; it may run within "
+                           "guardrails, then report")
+        why = {"L0": "observe only" + (" (kill switch on)" if cfg.get("kill_switch") else ""),
+               "L1": "suggest only: a human confirms each one",
+               "L2": "act with approval: a named human approves the exact action and arguments"}
+        return GuardResult(self.name, "HOLD", f"{a.action} allows at most {ceiling}; the agent runs at {current}: "
+                           f"{why.get(effective, why['L1'])}", "sre-oncall")
 
 
 class ApprovalGuard(Guard):
