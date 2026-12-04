@@ -118,9 +118,9 @@ function StepRow({ step: s, active }: { step: TrajectoryStep; active: boolean })
           {s.kind}
         </StatusChip>
         {s.role && <StatusChip tone="neutral" icon={null}>{String(s.role)}</StatusChip>}
-        <span className="font-mono text-fg">{s.tool}</span>
-        {s.skill && <span className="font-mono text-[11px] text-agent" title="runbook (skills/*/SKILL.md)">skill:{typeof s.skill === 'object' ? String((s.skill as { name?: unknown }).name) : s.skill}</span>}
-        {(s.adapter || s.model) && <span className="font-mono text-[11px] text-faint">{[s.adapter, s.model].filter(Boolean).map(String).join(' · ')}</span>}
+        <span className="font-mono text-fg whitespace-nowrap">{s.tool}</span>
+        {s.skill && <span className="font-mono text-[11px] text-agent whitespace-nowrap" title="runbook (skills/*/SKILL.md)">skill:{typeof s.skill === 'object' ? String((s.skill as { name?: unknown }).name) : s.skill}</span>}
+        {(s.adapter || s.model) && <span className="font-mono text-[11px] text-faint truncate max-w-[180px] shrink-0" title={[s.adapter, s.model].filter(Boolean).map(String).join(' · ')}>{[s.adapter, s.model].filter(Boolean).map(String).join(' · ')}</span>}
         {s.args && Object.keys(s.args).length > 0 && <span className="font-mono text-faint truncate">{JSON.stringify(s.args)}</span>}
         <span className="ml-auto font-mono text-faint shrink-0">
           {bstTime(s.ts)}
