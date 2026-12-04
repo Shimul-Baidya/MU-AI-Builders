@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router'
 import { AppShell } from './components/layout/AppShell'
+import { DevComponentsPage } from './pages/DevComponents'
 import { PlannedPage } from './pages/Planned'
 
 export function App() {
@@ -19,7 +20,7 @@ export function App() {
         <Route path="slo" element={<PlannedPage title="SLO Lab" task="T3-Z2" scope="72 h tier charts, scrape gaps, counter resets, merchant SLI, export (R8)." />} />
         <Route path="platform" element={<PlannedPage title="Platform" task="T4-Z1" scope="own SLO, alerts, instances, worker heartbeat, LLM breaker (R13, R17)." />} />
         <Route path="learn" element={<PlannedPage title="Learn" task="T4-Z1" scope="calibration, corrections, PIR (R14)." />} />
-        <Route path="dev/components" element={<PlannedPage title="Components" task="T1-Z1" scope="component showcase." />} />
+        <Route path="dev/components" element={<DevComponentsPage />} />
         <Route path="*" element={<PlannedPage title="Not found" task="—" scope="no screen at this route." />} />
       </Route>
     </Routes>
