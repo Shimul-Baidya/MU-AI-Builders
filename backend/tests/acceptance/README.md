@@ -8,6 +8,7 @@ Checks our platform against the organisers' cases (`cases-part1.json`, `cases-pa
 | `test_part1.py` | Runs every case A–H through our HTTP API in both readings (`part1` on `fixtures/`, `corrected` on `fixtures/corrected/`) and checks the incident view. | Yes |
 | `test_part2_contract.py` | Proves each Section 21 situation (I–R) is really in its fixture, found by content: flags × reporter, the four change sources, the revert chain, latency vs availability, alerts, injected text, the fault outputs. | No |
 | `test_part2.py` | Runs I, J, K, L, M, Q and R through our HTTP API (T3-SH1 scope). | Yes |
+| `test_agentic.py` | Statement §20: kill switch drops every incident to L0; autonomy changes are validated and recorded; the same idempotent action is held at L2 and ready at L3 (xfail, #51); execution refused while the kill switch is on. Restores the level and the switch afterwards. | Yes |
 | `test_chain.py` | R5/R6 decision chain: approve, execute, replay the same key, verify, close, and every refusal on the way (§4.5, §5.7–§5.9). Uses the request shapes the UI sends. | Yes |
 | `oracle.py`, `oracle_part2.py` | Test-only reference math and fact finders (stdlib only, independent of `backend/core`). | — |
 | `driver.py` | Talks to the platform: the real API (default) or the `selftest` stand-in (Part I indicators only). | — |
