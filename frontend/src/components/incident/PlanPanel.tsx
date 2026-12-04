@@ -32,6 +32,16 @@ export function PlanPanel({ inc, primary }: { inc: Incident; primary: PrimarySte
                   <span className="font-mono text-[11px] text-faint w-14 shrink-0">ladder {a.ladder_level}</span>
                   <span className="font-mono text-[13px] font-semibold">{a.action}</span>
                   <span className="font-mono text-[11px] text-faint">{a.id}</span>
+                  {(a as { skill?: string | null }).skill && (
+                    <span className="font-mono text-[11px] text-agent" title="runbook (skills/*/SKILL.md) this action follows">
+                      skill:{(a as { skill?: string | null }).skill}
+                    </span>
+                  )}
+                  {(a as { edited?: unknown }).edited ? (
+                    <span className="rounded-sm border border-human px-1 font-mono text-[11px] text-human" title={typeof (a as { edited?: unknown }).edited === 'object' ? JSON.stringify((a as { edited?: unknown }).edited) : 'edited by an operator'}>
+                      edited by operator
+                    </span>
+                  ) : null}
                   <span className="ml-auto">
                     <ActionStateChip state={a.state} />
                   </span>

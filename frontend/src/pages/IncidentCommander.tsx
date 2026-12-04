@@ -19,6 +19,7 @@ import { LifecycleStatus, ReadingBadge, SevBadge } from '@/components/ops/badges
 import { ActionControls, ActionStateChip } from '@/components/incident/ActionControls'
 import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
 import { PlanPanel } from '@/components/incident/PlanPanel'
+import { AgentFindings } from '@/components/incident/AgentFindings'
 import { RunAgentButton } from '@/components/incident/RunAgent'
 import { TakeoverButton } from '@/components/incident/Takeover'
 import { AskAiAgain } from '@/components/incident/AskAiAgain'
@@ -134,6 +135,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
         {/* Left column: the story top-down */}
         <div className="col-span-8 space-y-3 min-w-0">
           <RootCausePanel inc={inc} footer={footer} />
+          <AgentFindings inc={inc} />
           <InvestigationPanel inc={inc} />
           <Panel title="D1 · Impact (Observe)" actions={<ReadingBadge reading={inc.reading} />} footer={footer}>
             {!ind.metric_path_agrees && (
