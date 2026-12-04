@@ -26,7 +26,7 @@ from adapters.config_yaml import YamlConfig
 from adapters.fixtures import FixtureSource, UnknownScenario, parse
 from adapters.reasoning.rules import RulesReasoner
 from adapters.remediation.simulated_cluster import SimulatedCluster
-from adapters.store.sqlite import SqliteStore, db_path_from_env
+from adapters.store.sqlite import SqliteStore, StoreUnavailable, db_path_from_env
 from app.ai import Sardar, load_env
 from core import commands, lifecycle, verify
 from core.model import Bundle
@@ -625,6 +625,15 @@ async def served_by(request: Request, call_next):
 @app.exception_handler(ApiError)
 def api_error(_: Request, exc: ApiError):
     return JSONResponse({"error": exc.error, "message": exc.message, "detail": exc.detail}, status_code=exc.status)
+
+
+@app.exception_handler(StoreUnavailable)
+def store_unavailable(_: Request, exc: StoreUnavailable):
+    """Fail-closed (14C): a decision that cannot be recorded is not acted on."""
+    return JSONResponse({"error": "STORE_UNAVAILABLE",
+                         "message": f"{exc}. Fail-closed: no action was executed or queued by this request; "
+                                    "retry when /api/readyz is ready.",
+                         "detail": {"instance": INSTANCE}}, status_code=503, headers={"Retry-After": "5"})
 
 
 @app.exception_handler(RequestValidationError)
