@@ -1,0 +1,16 @@
+# Ignore file for stack/platform/Dockerfile only (BuildKit reads <Dockerfile>.dockerignore).
+# The build context is the repo root; send only what the backend image needs,
+# never frontend/node_modules, .env or local databases.
+*
+!backend
+!config
+!fixtures
+!tools
+!tests
+backend/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/*.db
+**/*.db-wal
+**/*.db-shm
