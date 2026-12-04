@@ -4,7 +4,7 @@
 
 | Task | Slot (BST) | What | Status |
 |---|---|---|---|
-| T0-4 | 12:00–12:45 | GitHub Issues for every T-ID + board; pull Docker images | 🟡 issues #11–#41 created 15:00 (script `.github/scripts/create_task_issues.py`); project board still to create |
+| T0-4 | 12:00–12:45 | GitHub Issues for every T-ID + board; pull Docker images | ✅ issues #11–#41 created 15:00; [board](https://github.com/users/mewhatever/projects/1) with all 41 issues, teammates invited 15:39. Docker image pull moved to the laptop that runs the stack |
 | T1-N1 | 12:45–15:20 | `docs/c4.md` + ADR-001 to ADR-005 drafts | ✅ written 13:05 |
 | T1-ALL | 15:20 | CP1 rehearsal. My part: explain D1–D3, one scenario, and the architecture docs | — |
 | T2-N1 | 16:15–21:15 | Two API instances + worker + nginx (R17) and `scripts/kill_one_api.sh` | 🟡 files written; run once the T1-S2 API exists |
