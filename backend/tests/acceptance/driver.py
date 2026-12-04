@@ -14,14 +14,34 @@ from __future__ import annotations
 import copy
 import importlib
 import os
+import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from . import oracle
 from .paths import BACKEND_DIR, REPO_ROOT, fixtures_dir, load_cases, not_ready
 
 UNBUILT = (404, 405, 501)  # an endpoint that does not exist yet
+TEMP_PREFIX = "acceptance-"
+STALE_AFTER_S = 10 * 60  # a run takes a minute or two; anything older is a leftover
+
+
+def sweep_leftovers(prefix: str = TEMP_PREFIX) -> None:
+    """Delete temp folders that earlier runs could not remove.
+
+    On Windows the app keeps its SQLite file open until the process ends, so a run cannot delete
+    its own database (about 30 MB each). The next run removes them. Recent folders are left alone
+    in case another run is still using them.
+    """
+    cutoff = time.time() - STALE_AFTER_S
+    for folder in Path(tempfile.gettempdir()).glob(prefix + "*"):
+        try:
+            if folder.is_dir() and folder.stat().st_mtime < cutoff:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass
 
 
 class NotReady(Exception):
@@ -107,8 +127,10 @@ class ApiPlatform:
             raise NotReady(f"cannot import fastapi.testclient ({exc}); "
                            "install the backend's dev dependencies") from exc
         # Keep the acceptance run away from the demo database and the committed config.
-        # The app keeps its SQLite file open until the process ends; Windows cannot delete it then.
-        self._tmp = tempfile.TemporaryDirectory(prefix="acceptance-", ignore_cleanup_errors=True)
+        # The app keeps its SQLite file open until the process ends; Windows cannot delete it then,
+        # so each run also clears what earlier runs left behind.
+        sweep_leftovers()
+        self._tmp = tempfile.TemporaryDirectory(prefix=TEMP_PREFIX, ignore_cleanup_errors=True)
         db = Path(self._tmp.name) / "acceptance.db"
         os.environ.setdefault("DATABASE_URL", f"sqlite:///{db.as_posix()}")
         os.environ.setdefault("DB_PATH", str(db))
@@ -153,6 +175,22 @@ class ApiPlatform:
 
     def post(self, path: str, body: dict) -> dict:
         return self._call("POST", path, json=body)
+
+    def request(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+        """(status, JSON body) without asserting success, for checks that expect a refusal.
+
+        A route that does not exist yet (FastAPI's plain 404/405, or 501) is NotReady. A 404 that
+        carries our error body (for example UNKNOWN_REFERENCE) is a real answer.
+        """
+        r = self.client.request(method, f"{self.prefix}{path}", json=body)
+        try:
+            data = r.json()
+        except ValueError:
+            data = {"raw": r.text[:500]}
+        ours = isinstance(data, dict) and "error" in data and data.get("error") != "NOT_IMPLEMENTED"
+        if r.status_code in UNBUILT and not ours:
+            raise NotReady(f"{method} {path} answered {r.status_code}")
+        return r.status_code, data
 
     def slo_config(self) -> dict:
         return self._call("GET", "/config/slo")
@@ -233,6 +271,9 @@ class SelfTestStandIn:
         raise NotReady(f"the selftest stand-in has no {path}")
 
     def post(self, path: str, body: dict) -> dict:
+        raise NotReady(f"the selftest stand-in has no {path}")
+
+    def request(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
         raise NotReady(f"the selftest stand-in has no {path}")
 
     def slo_config(self) -> dict:

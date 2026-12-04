@@ -8,6 +8,7 @@ Checks our platform against the organisers' cases (`cases-part1.json`, `cases-pa
 | `test_part1.py` | Runs every case A–H through our HTTP API in both readings (`part1` on `fixtures/`, `corrected` on `fixtures/corrected/`) and checks the incident view. | Yes |
 | `test_part2_contract.py` | Proves each Section 21 situation (I–R) is really in its fixture, found by content: flags × reporter, the four change sources, the revert chain, latency vs availability, alerts, injected text, the fault outputs. | No |
 | `test_part2.py` | Runs I, J, K, L, M, Q and R through our HTTP API (T3-SH1 scope). | Yes |
+| `test_chain.py` | R5/R6 decision chain: approve, execute, replay the same key, verify, close, and every refusal on the way (§4.5, §5.7–§5.9). Uses the request shapes the UI sends. | Yes |
 | `oracle.py`, `oracle_part2.py` | Test-only reference math and fact finders (stdlib only, independent of `backend/core`). | — |
 | `driver.py` | Talks to the platform: the real API (default) or the `selftest` stand-in (Part I indicators only). | — |
 
@@ -24,6 +25,8 @@ ACCEPTANCE_TARGET=selftest pytest tests/acceptance -q   # checks the suite itsel
 By default the suite reads the repo's `fixtures/` and `tests/acceptance/cases-part*.json`. To run it on other data, set `FIXTURES_DIR` (a fixtures root that holds `corrected/`) and `CASES_DIR`. The script also takes `PYTHON` (for example `PYTHON="py -3.11"` on Windows), `OUT` and `MAKE_FIXTURES`.
 
 If pytest says `PermissionError ... pytest-of-<user>`, add `--basetemp=<any writable folder>`.
+
+On Windows the app keeps its temporary SQLite file open until the run ends, so the run cannot delete it (about 30 MB). The next run deletes `acceptance-*` folders older than 10 minutes from the temp folder.
 
 A test whose feature is not built yet **skips with the reason** (for example `the incident view has no plan yet`). A `selftest` run is never evidence about the product. A Part II replay that comes back with no requests, no candidates and no evidence counts as not built (the platform did not read the fixture); `STRICT_ACCEPTANCE=1` turns it into a failure like any other skip.
 
@@ -78,6 +81,33 @@ Cases are picked by content, never by letter. Names, SHAs, ages and values are r
 | objective 99.9 % → 99 % recomputes burn, budget and tiers on the same incident, then back | all, part1 | additional checks |
 
 Not automated yet (manual, in `docs/team/TEST_LOG.md`): C's shed rate under corrected, G's flap range and backoff, budget across a restart, rephrasing in the Lab, controlled AI failure.
+
+### Decision chain (R5, R6) · `test_chain.py`
+
+Each check replays a byte-different copy of the case's fixture (same data, trailing spaces) from a scratch folder it adds to `ALLOWED_FIXTURE_ROOTS`, so it gets a fresh incident and never touches the Part I incidents. Request bodies are the UI's (`frontend/src/api/types.ts`).
+
+| Check | Case (by content) | Expected |
+|---|---|---|
+| unknown incident | — | 404 `UNKNOWN_REFERENCE`, body `{error, message, detail}` |
+| same bytes replayed | stated attribution (A) | the same incident; `replay_suppressed` recorded |
+| history append-only | A | earlier events unchanged after more activity; time order kept |
+| close before verifying | A | 409 `VERIFICATION_REQUIRED`; `closure_refused` recorded; not RESOLVED |
+| execute without approval | A | 409 `RECENT_HUMAN_CHANGE` naming the author (or `APPROVAL_REQUIRED` naming the role); nothing executed |
+| read-only role approves | A | 403/409, no approval recorded |
+| approval with a wrong `args_hash` | A | 409 `APPROVAL_REQUIRED` (approval binds to the exact arguments) |
+| verify before executing | A | 409 `INVALID_TRANSITION` naming the current status |
+| unknown action | A | 404 `UNKNOWN_REFERENCE` |
+| approve or execute a REFUSED action | self-healing controller (G) | 409 `SELF_HEAL_CONFLICT` (or `ACTION_REFUSED`); nothing executed |
+| same key twice | A | 200 with the original outcome; one `action_executed`, one `action_replayed` |
+| same key twice at once | active canary (B) | one `action_executed`, one `action_replayed` |
+| verify, then close | A | `cause_removed` and `symptom_resolved` true; `recovery_verified`; RESOLVED; `incident_resolved` |
+| replay after closing | A | still 200 with the original (key checked before state) |
+
+Notes:
+- Approval events may be named `approval_granted` (plan §4.4) or `action_approved` (the UI's mock); both count. **Shimul and Ziad: pick one.**
+- The worker runs actions from the outbox, so the checks wait up to 10 s for `action_executed`; with no worker they skip with that reason.
+- The "at once" check catches a double effect whenever the race happens; a very narrow race window can still pass a single run.
+- Dry-run against a stand-in chain (scratch, not committed): all 14 pass on a correct stand-in, and each of 8 broken ones is caught (double effect, race, closing early, ignoring the hash, any role approving, approving a REFUSE, state checked before the key, unverified recovery).
 
 ### Part II (Section 21)
 
