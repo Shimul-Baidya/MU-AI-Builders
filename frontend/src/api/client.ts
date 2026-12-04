@@ -1,4 +1,4 @@
-import { setSource } from './connection'
+import { setSource, simulated } from './connection'
 import type { ApiErrorBody } from './types'
 import { mockFetch } from '@/mocks/server'
 
@@ -34,7 +34,7 @@ function isErrorBody(x: unknown): x is ApiErrorBody {
  * marks the data source as `mock` so the UI can label it. Real API errors are thrown as ApiError.
  */
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  if (FORCE_MOCKS) return fromMock<T>(method, path, body)
+  if (FORCE_MOCKS || simulated()) return fromMock<T>(method, path, body)
 
   let res: Response
   try {
