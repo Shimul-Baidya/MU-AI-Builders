@@ -121,10 +121,20 @@ export function usePlatformStatus() {
 }
 
 /** True when the configured reasoning adapter is not the one answering (LLM breaker open → rules). */
+/**
+ * Fallback = an LLM is configured but rules are answering (active starts with "rules", or the breaker is open).
+ * active can carry the model name ("llm (gemini-3.5-flash)"), so compare the source, not the whole string.
+ */
+export function isReasoningFallback(r?: PlatformStatus['reasoning']) {
+  if (!r?.configured || !r.active) return false
+  const src = (s: string) => s.trim().split(/[\s(]/)[0].toLowerCase()
+  return src(r.configured) !== src(r.active) || r.breaker === 'open'
+}
+
 export function useReasoningFallback() {
   const st = usePlatformStatus()
   const r = st.data?.reasoning
-  return { fallback: !!r?.configured && !!r?.active && r.configured !== r.active, configured: r?.configured, active: r?.active, breaker: r?.breaker }
+  return { fallback: isReasoningFallback(r), configured: r?.configured, active: r?.active, breaker: r?.breaker }
 }
 
 export function useSloConfig() {

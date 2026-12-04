@@ -1,4 +1,4 @@
-import { useAgentConfig, usePlatformStatus, useReadiness } from '@/api/hooks'
+import { isReasoningFallback, useAgentConfig, usePlatformStatus, useReadiness } from '@/api/hooks'
 import { Page } from '@/components/layout/Page'
 import { Table, THead, Td, Th, Tr } from '@/components/ops/DataTable'
 import { KPI, KPIStrip } from '@/components/ops/KPI'
@@ -15,7 +15,7 @@ export function PlatformPage() {
   const { autonomy, killSwitch } = useOps()
   const s = st.data
   const r = s?.reasoning
-  const fallback = !!r?.configured && !!r?.active && r.configured !== r.active
+  const fallback = isReasoningFallback(r)
   const isReady = ready.data?.status === 'ready'
   const a = agent.data
   return (
