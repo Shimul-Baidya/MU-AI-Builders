@@ -185,11 +185,11 @@
 - README updated: status, demo steps for the full chain, roles (close needs SRE on-call or Platform engineer), the `.env` AI key, AI approach (how it runs, Gemini flash-lite, breaker, two observed limitations), test results, known limitations.
 - Checkpoint 2 time: the rulebook says 22:00; Shimul's STATUS.md (PR #57) says 00:00. To confirm with the team.
 
-### 22:43–23:05 · Latest main, live Gemini on this laptop
+### 22:43–22:50 · Latest main, live Gemini on this laptop
 - PRs #57 (team status) and #58 (worker, AI retry, a cause disagreement → NEEDS_REVIEW) merged at 22:40 (`b5bd88f`). Fast-forwarded.
 - Newest main: 358 passed, 36 skipped, 1 expected failure (#51); strict chain and agentic 17 passed; seed 7 PASS.
 - My Gemini key in the git-ignored `.env`. The demo was restarted on `b5bd88f` with live AI; the previous demo data was kept as `data/ops-precp2-backup.db`.
-- Live Gemini (flash-lite) on A, B, F, G, H between 22:50 and 23:00:
+- Live Gemini (flash-lite) on A, B, F, G, H between about 22:44 and 22:49:
   - A answered in 4 s and agreed with the rules;
   - later calls got HTTP 503 or an 8 s timeout, and the breaker opened;
   - H answered and agreed.
