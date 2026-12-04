@@ -62,11 +62,13 @@ export function ActionControls({ inc, action, primary }: Props) {
   const approveGate = canApprove(role)
   const operateGate = canOperate(role)
   const refused = isRefused(action)
-  const decidable = (action.state === 'HELD' || action.state === 'PROPOSED') && !refused
+  const decidable = (action.state === 'HELD' || action.state === 'PROPOSED') && !refused && !['EXECUTING', 'VERIFYING', 'RESOLVED', 'CLOSED'].includes(inc.status)
   const handedOver = isEscalation(action) && inc.status === 'ESCALATED'
   // An escalated incident must be resumed (ESCALATED → PLANNING) before a human tries an allowed alternative.
   const needsResume = inc.status === 'ESCALATED' && !isEscalation(action) && !isRefused(action) && ['HELD', 'PROPOSED', 'READY', 'APPROVED'].includes(action.state)
-  const done = action.state === 'EXECUTED' || action.state === 'REJECTED' || handedOver
+  // Once an action is applied the incident is verifying or finished: no new decisions, only the replay demo.
+  const frozen = ['EXECUTING', 'VERIFYING', 'RESOLVED', 'CLOSED'].includes(inc.status)
+  const done = action.state === 'EXECUTED' || action.state === 'REJECTED' || handedOver || frozen
   const isPrimary = (kind: 'approve' | 'execute') => primary != null && 'actionId' in primary && primary.kind === kind && primary.actionId === action.id
 
   const run = async () => {
@@ -74,7 +76,11 @@ export function ActionControls({ inc, action, primary }: Props) {
     try {
       const r = await exec.mutateAsync({ plan_id: inc.plan.id, action_id: action.id, idempotency_key: idempotencyKey(inc, action, hash), actor })
       setResult(r)
-      if (r?.replayed) toastInfo('action_replayed · original outcome returned · no side effect', `original: ${r.original?.state ?? r.state} at ${bstTime(r.original?.executed_at ?? r.executed_at)}`)
+      if (r?.replayed) {
+        const o = r.original ?? r
+        const when = o.executed_at ?? (o as { requested_at?: string; ts?: string }).requested_at ?? (o as { ts?: string }).ts
+        toastInfo('action_replayed · original outcome returned · no side effect', `original: ${o.state ?? 'accepted'}${when ? ` at ${bstTime(when)}` : ''}${o.actor ? ` by ${o.actor}` : ''}`)
+      }
       else if (r?.state === 'EXECUTED') toastOk(`${action.action} executed`, `POST /incidents/${inc.id}/actions`)
       else toastOk(`${action.action} accepted`, `the worker applies it${r?.state ? ` · state ${r.state}` : ''} · watch the timeline`)
     } catch (e) {
@@ -124,7 +130,7 @@ export function ActionControls({ inc, action, primary }: Props) {
             <Check /> Approve
           </Button>
         )}
-        {(decidable || action.state === 'APPROVED') && !refused && (
+        {(decidable || (action.state === 'APPROVED' && !done)) && !refused && (
           <Button size="sm" variant="ghost" disabled={!approveGate.allowed} disabledReason={approveGate.reason} onClick={() => setDialog('edit')}>
             <Pencil /> Edit
           </Button>
