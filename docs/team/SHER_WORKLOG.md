@@ -197,3 +197,8 @@
 - `config/slo.yaml` had been saved at 0.99 from the Configuration page (22:44); restored to 0.999.
 - README: AI section (disagreement → NEEDS_REVIEW, 8 s timeout and one retry, the 503 run), R17 worker line, results.
 
+### 23:20–23:35 · Shimul's checklist and the demo rehearsal (EV-14)
+- Pulled `main` (#61 safer DB start and fail-closed writes; then #59 Nabin's stack). `.env` rebuilt from `.env.example` with `gemini-3.5-flash` and the `-lite` fallback; fresh database (old one moved aside); launcher forces the real API.
+- Rehearsed A, F, G, H, Ask AI again and D on a separate copy with live Gemini: all behaved. Filed #62 (D hides the AI note); added the G toast finding to #54.
+- `bdbbdf2`: 361 passed, 36 skipped, 1 expected failure; seed 7 PASS.
+

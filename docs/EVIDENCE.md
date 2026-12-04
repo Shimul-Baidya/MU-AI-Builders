@@ -48,12 +48,13 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-11 | R1–R6, R12 | Everything above still passes on merged `main` after PRs #55 and #56 (chain, UI, Gemini AI step) | simulated | 22:40, 4 Dec, `e90d9c0` |
 | EV-12 | R17, R5 | An API instance or the worker killed: no failed request through :8080; queued actions wait and run once; a replayed action is applied once | measured (remediation simulated) | 22:46, 4 Dec, `b5bd88f` + uncommitted stack files |
 | EV-13 | R7, R8 (test basis) | The organisers' telemetry stack ingests scenario I; counters backfill; the split-sampler and Collector-outage faults reproduce. The platform does not read the stack yet | measured (stack only) | 20:20–20:25, 4 Dec, same |
+| EV-14 | R1–R6, R12 | The checkpoint 2 demo order works end to end in the browser with live Gemini | simulated | 23:26, 4 Dec, `bdbbdf2` |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R4 | Recovery ladder with safety classification | EV-03, EV-10: F held, G refused (Git path offered), H escalated | simulated | 20:50, 4 Dec, `cae535a` |
-| R5 | Idempotent, reversible, audited execution | EV-10, EV-11: same key twice and at once gives one effect and two records, also after a restart. Undo not exercised | simulated | 22:40, 4 Dec, `e90d9c0` |
-| R6 | Full chain under injected failure; close only when verified | EV-10, EV-11: approve, execute, verify, close on A and G; closing before verification refused. Gap: #54 | simulated | 22:40, 4 Dec, `e90d9c0` |
+| R5 | Idempotent, reversible, audited execution | EV-10, EV-11, EV-14: same key twice and at once gives one effect and two records, also after a restart. Undo not exercised | simulated | 22:40, 4 Dec, `e90d9c0` |
+| R6 | Full chain under injected failure; close only when verified | EV-10, EV-11, EV-14: approve, execute, verify, close on A and G; closing before verification refused. Gap: #54 | simulated | 22:40, 4 Dec, `e90d9c0` |
 | R7 | OpenTelemetry Collector ingest | EV-13: the organisers' stack ingests scenario I, and both faults reproduce. The platform does not read the stack yet | measured (stack only); platform not tested | 20:20–20:25, 4 Dec, `8f6df5d` + uncommitted stack files |
 | R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | EV-13 shows the counters load into Prometheus (test basis only) | not tested | |
 | R9 | Evidence by query; joins; query budget | | not tested | |
@@ -305,3 +306,21 @@ Each entry states: **requirement · label · environment · workload · steps ·
     - At 20:25:07 a replay was accepted again (200), and the target was back up.
     - Tempo's `/ready` answered 503 once during the outage and 200 afterwards; the cause was not investigated.
 - **Not shown:** the platform's degraded mode, catching up without double-counting, and detecting partial traces. These need the live adapters (T4-S1). Dropped exemplars were not checked.
+
+### EV-14 · Checkpoint 2 demo rehearsal with live Gemini
+- **Requirement:** R1–R6, R12, and the AI step behind R16.
+- **Label:** simulated (fixtures and simulated cluster); AI latencies measured on one laptop.
+- **Environment:** Windows 11, `main` @ `bdbbdf2` (`0d5ad6c` adds only stack files and docs). A separate backend on :8011 with its own database and UI on :5193; Microsoft Edge driven by Playwright. Live `gemini-3.5-flash` (fallback `gemini-3.5-flash-lite`), a team member's own key in the git-ignored `.env`.
+- **Workload:** the demo order in one pass: A full chain, F, G, H, "Ask AI again" on F, D (part1).
+- **Observed (23:21–23:26, 4 Dec):**
+  - AI notes answered by Gemini every time: 11 s on the first incident, then 2–6 s.
+  - A: evidence drawer shows the query and raw record; execute before approval → `RECENT_HUMAN_CHANGE`; approve, execute, re-submit ("no side effect"), verify (cause removed ✓, symptom resolved ✓), close → RESOLVED; budget 1.64 %.
+  - F: held, intent `deliberate_mitigation`; execute refused (tanvir.ahmed, 22 min).
+  - G: resume, Git revert, five saga steps, verification (the incident waits for closure).
+  - H: escalated, only the `escalate` step.
+  - D: NEEDS_REVIEW; Gemini named the retry change, the rules call it contributing → `ai_disagreement`, human review requested.
+  - No HTTP 5xx.
+- **Automated (23:27–23:31):** `pytest -q` 361 passed, 36 skipped, 1 expected failure (#51); `scripts/new_seed_check.sh 7`: 296 passed, 36 skipped, 1 expected failure, PASS.
+- **Defects:** #62 (D shows no AI note), #54 (G: no approval, although the toast asks for one).
+- **Limitations:** one pass on one laptop; free-tier Gemini returned HTTP 503 and timeouts earlier the same evening, which the platform answers with the labelled rules fallback.
+
