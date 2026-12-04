@@ -85,3 +85,12 @@ Still needed (the UI already sends these bodies; the simulator implements each o
 - Per-action autonomy is shown (Platform, Agent Activity) but not editable: the backend only takes a global level.
 - Live L2 → L3 execution depends on backend #51; Git PR approval on #54.
 - Early frontend commits (`2657a7f..5a39baf`) are on `main` from before the branch rule; all later work is on `frontend` only.
+
+## 5 Dec 05:36: wired to the Part II backend (T3-S2)
+Checked against `origin/backend` 78be52b on a clean DB (B and G injected):
+- **Run agent** button (Incident Commander header and Agent Activity): `POST /incidents/{id}/agent/run {"adapter":"llm"}` → 202; trajectory polls every 1.5 s. B run: 9 steps with role (triage/investigator/scribe/planner/critic), skill, adapter (fallback reason shown when no LLM key), summary and the five guardrail chips.
+- **Agent Activity:** "Runbooks the agent works under" table from `GET /skills` (7 runbooks: tools, approvers).
+- **Incident:** "What the analysis searched" panel: `attribution.sources_searched`, `precedents`, `unknowns`, `agent.injection_flags`. Plan rows show `skill:<name>` and "edited by operator".
+- **G flow:** every pending action (READY too) offers Approve first; Approve is the primary next step, Execute follows approval.
+- Fixed a crash: plan action `skill` is an object `{name, description, path, approvers, verify}`.
+- PIR already reads `GET /incidents/{id}/pir` → `markdown`.
