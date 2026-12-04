@@ -6,6 +6,7 @@ import { IncidentCommanderPage } from './pages/IncidentCommander'
 import { IncidentsPage } from './pages/Incidents'
 import { OverviewPage } from './pages/Overview'
 import { PlannedPage } from './pages/Planned'
+import { ScenarioLabPage } from './pages/ScenarioLab'
 
 export function App() {
   return (
@@ -14,7 +15,7 @@ export function App() {
         <Route index element={<OverviewPage />} />
         <Route path="incidents" element={<IncidentsPage />} />
         <Route path="incidents/:id" element={<IncidentCommanderPage />} />
-        <Route path="lab" element={<PlannedPage title="Scenario Lab" task="T1-Z2" scope="scenario replay." />} />
+        <Route path="lab" element={<ScenarioLabPage />} />
         <Route path="config" element={<ConfigPage />} />
         <Route path="services" element={<PlannedPage title="Services" task="T4-Z1" scope="dependency graph with blast radius outline (R3)." />} />
         <Route path="changes" element={<PlannedPage title="Changes" task="T3-Z1" scope="change events from git, gitops, k8s_audit and feature flags (R10)." />} />
