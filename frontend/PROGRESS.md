@@ -3,7 +3,7 @@
 Branch: `frontend` (merged into `main` only by PR at checkpoints). Issues: label `ziad`, #1–#10.
 Visual rules: `docs/FRONTEND_DESIGN.md`. API contract: MASTER_PLAN §4.5 / §6.1.
 
-_Last updated: 4 Dec 21:16 BST (CP2 freeze; `main` = PRs #55 + #56)._
+_Last updated: 5 Dec 03:50 BST (final build: every frontend task T0–T4 done; see "Added for the final")._
 
 ## Run it
 
@@ -27,10 +27,20 @@ npm run dev            # http://localhost:5173
 | T1-Z2 S3 Scenario Lab | #4 | ✅ Done |
 | T2-Z1 S2 full chain (approve, execute, verify, close, history) | #5 | ✅ Verified from the UI on the real CP2 backend (`cae535a`, isolated instance): A approve → execute (202) → replay (200, original) → verify → close; F 409 RECENT_HUMAN_CHANGE; G resume → open_revert_pr → Git saga → VERIFYING; H escalated, no fix offered |
 | T2-Z2 Role gating + 409 toasts | #6 | ✅ Real codes seen in toasts: RECENT_HUMAN_CHANGE, SELF_HEAL_CONFLICT, APPROVAL_REQUIRED; closure gives 403 FORBIDDEN_ROLE (manager) and 409 VERIFICATION_REQUIRED. Note: the backend lets only SRE/Platform close; the UI also offers Close to the Service owner (server 403 wins) |
-| T3-Z1 Trajectory, autonomy, Saga timeline | #7 | 🟡 UI done and working in the simulator: trajectory scrubber with replay, Take over, plan Edit with diff (stored as correction), autonomy line (B: held at L1 → approval at L2 → agent executes at L3), Saga timeline. Live waits for `/trajectory`, `/agent/takeover`, `/plans/{pid}/edit` (T3-S2) |
-| T3-Z2 SLO Lab charts (72 h) | #8 | Later |
-| T4-Z1 Platform, Learn, polish | #9 | 🟡 Platform, Services and Changes pages live on the real API (`frontend-cp2`). Learn waits for `/calibration` |
-| T4-Z2 Demo script | #10 | Draft exists for CP1 |
+| T3-Z1 Trajectory, autonomy, Saga timeline | #7 | ✅ **Agent Activity** page on the real API: autonomy + kill switch, autonomy per action at L0–L3, runs, take over, trajectory replay rebuilt from the audit history until `/trajectory` exists. Plan edit / take over endpoints wait for T3-S2 (NOT_IMPLEMENTED shown) |
+| T3-Z2 SLO Lab charts (72 h) | #8 | ✅ `/slo` over the raw `fixtures/advanced` counters (I–Q + variants): tiers over 72 h, gap = no data, reset marker, latency SLI, per-merchant SLI, low-traffic guard, occurrences/timeslices, Prometheus + OpenSLO export. Uses `/slo/advanced/{scenario}` when the backend has it |
+| T4-Z1 Platform, Learn, polish | #9 | ✅ **Learn**: calibration from stored decisions, corrections, PIR markdown export (uses `/calibration` and `/pir` when they exist). Degraded banners, `g`+letter shortcuts, `?` help, judge hints (Shift H) |
+| T4-Z2 Demo script | #10 | ✅ `docs/team/FINAL_DEMO_SCRIPT.md` (PR to main) |
+
+## Added for the final (5 Dec, 02:40–03:50)
+
+- **SLO Lab** `/slo` (T3-Z2): reads `fixtures/advanced/**/*.json` as files (Vite `server.fs.allow` includes the repo root) and evaluates them in `src/lib/slo72.ts`; thresholds from `GET /config/slo`. Labelled "evaluated in the browser from the raw fixture" until `GET /slo/advanced/{scenario}` answers.
+- **Learn** `/learn` (T4-Z1, R14): `src/lib/learn.ts` computes calibration from views + history ("correct" = upheld by the operator; ground truth is withheld), lists corrections, builds the PIR.
+- **Agent Activity** `/agent` (T3-Z1, R15): `src/lib/trajectory.ts` turns history events into trajectory steps when `/trajectory` is missing; the incident page's trajectory panel uses the same fallback.
+- Bugs: #62 AI note on declined incidents, #64 rejected actions read from `approval_rejected` and no longer offer Approve/Execute, #46 errata #9 line (exclusion share + exact failure rate when one rule removed traffic), #66 hint + chip overflow, #50 accepts an owner field from the view.
+- Polish: banners for store not writable and LLM breaker open; shortcuts (`g o/i/a/h/l/s/c/p/e`, `?`); judge hints toggle (sidebar or Shift H) naming the requirement on each screen.
+
+**For Shimul (shapes the UI already reads, all optional):** `GET /slo/advanced/{scenario}` (any JSON; shown raw beside the browser evaluator), `GET /calibration` (shown raw), `GET /incidents/{id}/pir` → `{markdown}` or a string, `indicator.reported` (key → number), `candidate.owner_service` (#50), `counters.latency_objective` in `config/slo.yaml`.
 
 ## Added for CP2
 
@@ -71,6 +81,7 @@ Still needed (the UI already sends these bodies; the simulator implements each o
 
 ## Not done yet / known gaps
 
-- Agent Activity, SLO Lab and Learn pages show a "scheduled in T-x" placeholder (they need `/slo/advanced` and `/calibration`). Services, Changes, Platform and Audit History are live.
-- Per-action autonomy is shown (Platform page) but not editable: the backend only takes a global level.
+- Every screen is built. Agent Activity, SLO Lab and Learn compute in the browser where the backend endpoint is missing, and say so on screen.
+- Per-action autonomy is shown (Platform, Agent Activity) but not editable: the backend only takes a global level.
+- Live L2 → L3 execution depends on backend #51; Git PR approval on #54.
 - Early frontend commits (`2657a7f..5a39baf`) are on `main` from before the branch rule; all later work is on `frontend` only.
