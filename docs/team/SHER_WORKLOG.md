@@ -166,3 +166,7 @@
   - Checked from a fresh clone on Windows: deps 62 s, healthz ok, seeding ok, UI builds (EV-09).
 - **Contract note for Shimul and Ziad:** the plan names approval events `approval_granted` but Ziad's mock uses `action_approved` (and `recovery_failed` vs `verification_failed`). My tests accept both; pick one.
 
+### 20:35 · Shimul reports the chain tests passing (not yet pushed)
+- Shimul: `test_chain` and `test_agentic` pass against their code, 333 passed, #51 still xfail; label verification as simulated.
+- Checked at 20:35: `origin/backend` is still `3d61e71`, so I could not reproduce it. EVIDENCE.md now states the labelling rule for verification; R5/R6 stay "not tested" until I run a pushed commit.
+

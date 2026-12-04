@@ -12,6 +12,8 @@ Owner: Sher. Every claim we make about the platform is listed here with its labe
 | **proposed** | Designed (plan or ADR) but not built. |
 | **not tested** | Claimed in the design, not yet checked. Kept visible on purpose. |
 
+**Verification after a fix (R6, R12) is labelled simulated.** The telemetry that shows recovery comes from our simulator reading the simulated cluster's configuration, not from a real mesh.
+
 Each entry states: **requirement · label · environment · workload · steps · expected · observed (time BST, commit) · logs/metrics · limitations.** A screenshot or a diagram alone is not a result.
 
 ## Environment
@@ -47,7 +49,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R4 | Recovery ladder with safety classification | EV-03, partly: F held, G refused, H escalated | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R5 | Idempotent, reversible, audited execution | EV-07 covers replay deduplication only; action execution and its idempotency key have no endpoint yet | not tested | |
-| R6 | Full chain under injected failure; close only when verified | | not tested | |
+| R6 | Full chain under injected failure; close only when verified | Will be labelled simulated once reproduced from a pushed commit | not tested | |
 | R7 | OpenTelemetry Collector ingest | | not tested | |
 | R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | | not tested | |
 | R9 | Evidence by query; joins; query budget | | not tested | |
