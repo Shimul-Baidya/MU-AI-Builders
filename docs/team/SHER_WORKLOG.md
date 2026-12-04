@@ -153,3 +153,16 @@
   - #50 (Ziad, Shimul): owner "unknown" for B and E.
 - Evidence: EV-06 (UI session), EV-07 (restart and replay identity), EV-08 (architecture test fails on a planted `import fastapi`; throwaway copy, nothing committed).
 
+### 19:55–20:25 · Chain tests (test-first for CP2), README, disk incident
+- **`test_chain.py`** (14 checks, on `backend` @ `06ab881`): approve → execute → same key again (also two at once) → verify → close, plus every refusal (close before verify, execute without approval, read-only role, wrong `args_hash`, verify before execute, unknown action, approving a self-heal REFUSE, replay after close).
+  - Uses the request bodies Ziad's UI sends. Each check gets a fresh incident from a byte-different fixture copy, so Part I incidents are untouched.
+  - 3 pass today; 11 skip until T2-S2/T2-S3 land.
+  - Dry-run on a stand-in chain: 14/14 pass when correct; 8/8 broken stand-ins caught.
+- **Disk full (my fault, fixed):** the C: drive hit 0.04 GB free.
+  - Cause: every acceptance run on Windows left its temp SQLite file behind (about 30 MB, ~30 runs), and a dry-run made very large fixture copies.
+  - Deleted 2.9 GB. The driver now removes leftovers older than 10 minutes, and fixture copies stay the original size.
+- **`scripts/new_seed_check.sh`:** now uses `backend/.venv`'s Python by default and warns when the chosen Python can't import FastAPI. Before, it printed PASS with every API check skipped (on `backend`).
+- **README** (T4-SH1, first full version): quick start for Windows and macOS/Linux, demo steps, roles, configuration and environment variables, reset and seed, tests, AI approach with one observed limitation, architecture, dependencies, attribution, known limitations.
+  - Checked from a fresh clone on Windows: deps 62 s, healthz ok, seeding ok, UI builds (EV-09).
+- **Contract note for Shimul and Ziad:** the plan names approval events `approval_granted` but Ziad's mock uses `action_approved` (and `recovery_failed` vs `verification_failed`). My tests accept both; pick one.
+
