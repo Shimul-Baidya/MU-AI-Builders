@@ -1,0 +1,33 @@
+:root {
+  --bg: #111820;
+  --bg-sidebar: #151e28;
+  --panel: #1b2632;
+  --panel-raised: #212e3b;
+  --border: #303d49;
+  --border-strong: #3e4d5b;
+  --text: #e6edf3;
+  --text-muted: #93a1ae;
+  --text-faint: #64727f;
+  --accent: #d69b45;
+  --accent-fg: #111820;
+  --crit: #e5534b;
+  --warn: #d69b45;
+  --human: #539bf5;
+  --ok: #4caf7a;
+  --neutral: #6e7b88;
+  --agent: #a48bd6;
+  --radius: 4px;
+  color-scheme: dark;
+}
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 400 13px/20px 'Inter Variable', system-ui, sans-serif;
+}
+.mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}

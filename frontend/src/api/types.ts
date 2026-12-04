@@ -1,0 +1,242 @@
+// Types mirror MASTER_PLAN §4.5 and §6.1 exactly. Do not rename fields.
+// Optional fields are ones the contract shows as nullable or the list endpoints may omit.
+
+export type LifecycleStatus =
+  | 'DETECTED'
+  | 'ATTRIBUTING'
+  | 'ATTRIBUTED'
+  | 'NEEDS_REVIEW'
+  | 'PLANNING'
+  | 'AWAITING_APPROVAL'
+  | 'EXECUTING'
+  | 'VERIFYING'
+  | 'RESOLVED'
+  | 'ESCALATED'
+
+export type SeverityLevel = 'SEV-1' | 'SEV-2' | 'SEV-3' | 'UNATTRIBUTED'
+export type Reading = 'part1' | 'corrected'
+export type TierState = 'FIRING' | 'NOT_FIRING' | 'INSUFFICIENT_DATA' | 'PROJECTED' | string
+export type GuardResult = 'PASS' | 'HOLD' | 'REFUSE' | string
+export type AutonomyLevel = 'L0' | 'L1' | 'L2' | 'L3'
+
+export interface Severity {
+  level: SeverityLevel
+  reason: string
+}
+
+export interface RateBlock {
+  total: number
+  errors: number
+  rate: number
+}
+
+export interface Exclusion {
+  id: string
+  removed: number
+  sli_without: number
+  explain: string
+}
+
+export interface LadderTier {
+  tier: number
+  long: string
+  short: string
+  factor: number
+  burn_long: number | null
+  burn_short: number | null
+  state: TierState
+  projected_fire_at: string | null
+}
+
+export interface Budget {
+  allowed_failures: number
+  consumed_failures: number
+  consumed_pct: number
+  remaining_pct: number
+}
+
+export interface Indicator {
+  service: string
+  measured_at: string
+  objective: number
+  raw: RateBlock
+  exclusions: Exclusion[]
+  user_visible: RateBlock & { sli: number }
+  metric_path_agrees: boolean
+  budget: Budget
+  ladder: LadderTier[]
+  single_window: { window: string; burn: number }
+}
+
+export interface ChangeRef {
+  source: string
+  sha?: string
+  author?: string
+  merged_by?: string
+  committed_at?: string
+  merged_at?: string
+  synced_at?: string
+  message?: string
+}
+
+export interface CandidateChecks {
+  mechanism: boolean
+  direction: boolean
+  before_onset: boolean
+  binding: boolean
+}
+
+export interface Candidate {
+  id: string
+  object: string
+  field: string
+  old: string
+  new: string
+  change: ChangeRef
+  mechanism: string
+  checks: CandidateChecks
+  evidence: string[]
+  verdict: 'chosen' | 'ruled_out' | 'candidate' | string
+}
+
+export interface RuledOut {
+  what: string
+  why: string
+}
+
+export interface Attribution {
+  state: string
+  candidate_id: string | null
+  distinguishing_metric?: string
+  ai?: {
+    adapter: string
+    intent: string
+    intent_quote?: string
+    narrative: string
+    unknowns: string[]
+  }
+  human: { decision: string | null; actor?: string; role?: string; ts?: string; rationale?: string }
+  missing_evidence?: string[]
+  question?: string
+}
+
+export interface EvidenceItem {
+  kind: string
+  query: string
+  value?: unknown
+  adapter?: string
+  raw?: unknown
+}
+
+export interface Blast {
+  services: string[]
+  routes: string[]
+  pods: string[]
+  internal_rate: number | null
+  user_visible_rate: number | null
+  amplification: number | null
+}
+
+export interface SafetyResult {
+  guard: string
+  result: GuardResult
+  reason: string
+}
+
+export interface PlanAction {
+  id: string
+  ladder_level: number
+  action: string
+  target: string
+  args: Record<string, unknown>
+  idempotency: string
+  reversible: { value: boolean; undo: string }
+  blast_radius: string
+  autonomy_required: AutonomyLevel | string
+  safety: SafetyResult[]
+  state: string
+}
+
+export interface Plan {
+  id: string
+  actions: PlanAction[]
+  rejected: { action: string; why: string }[]
+}
+
+export interface SagaStep {
+  step: string
+  state: string
+  ts?: string
+  ref?: string
+}
+
+export interface Verification {
+  cause_removed: boolean | null
+  symptom_resolved: boolean | null
+  series: { ts: string; sli: number }[]
+}
+
+export interface AgentSummary {
+  autonomy: AutonomyLevel | string
+  kill_switch: boolean
+  steps: number
+  last_guardrail: string
+}
+
+export interface Incident {
+  id: string
+  title: string
+  status: LifecycleStatus
+  severity: Severity
+  reading: Reading
+  decision_time: string
+  indicator: Indicator
+  candidates: Candidate[]
+  ruled_out: RuledOut[]
+  attribution: Attribution
+  evidence: Record<string, EvidenceItem>
+  blast: Blast
+  plan: Plan | null
+  saga: SagaStep[]
+  verification: Verification
+  agent: AgentSummary
+  history_count: number
+}
+
+/** GET /incidents may return full views or summaries; the UI only relies on these fields. */
+export type IncidentListItem = Pick<Incident, 'id' | 'title' | 'status' | 'severity' | 'decision_time'> &
+  Partial<Pick<Incident, 'indicator' | 'reading' | 'plan' | 'agent'>>
+
+export interface Service {
+  name: string
+  owner?: string
+  edge_path?: boolean
+}
+
+export interface ReplayRequest {
+  scenario: string
+  reading: Reading
+  fixtures_dir?: string
+  overrides?: { commit_messages?: Record<string, string>; log_texts?: Record<string, string> }
+}
+
+export interface ReplayResponse {
+  replay_id: string
+  incident_ids: string[]
+}
+
+export interface ApiErrorBody {
+  error: string
+  message: string
+  detail?: unknown
+}
+
+/** /config/slo shape is owned by the backend; the UI edits known keys and preserves the rest. */
+export interface SloConfig {
+  objective?: number
+  window_days?: number
+  reading?: Reading
+  exclusions?: { id: string; enabled?: boolean; [k: string]: unknown }[]
+  ladder?: { long: string; short: string; factor: number; [k: string]: unknown }[]
+  [k: string]: unknown
+}
