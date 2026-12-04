@@ -1,7 +1,7 @@
 import { Check, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ApiError } from '@/api/client'
-import { useTrajectory } from '@/api/hooks'
+import { useHistory, useTrajectory } from '@/api/hooks'
 import type { Incident, TrajectoryStep } from '@/api/types'
 import { EvidenceChip } from '@/components/ops/EvidenceDrawer'
 import { Panel } from '@/components/ops/Panel'
@@ -9,15 +9,19 @@ import { EmptyState, SkeletonRows } from '@/components/ops/states'
 import { StatusChip } from '@/components/ops/StatusChip'
 import { Button } from '@/components/ui/button'
 import { bstTime } from '@/lib/format'
+import { fromHistory } from '@/lib/trajectory'
 import { cn } from '@/lib/utils'
 
 
 const rejected = (s: TrajectoryStep) => s.rejected || s.guardrails.some((g) => g.decision === 'REJECT')
 
 /** Agent trajectory with a step scrubber and ▶ replay (MASTER_PLAN §3 item 8). */
-export function TrajectoryPanel({ inc }: { inc: Incident }) {
+export function TrajectoryPanel({ inc, className }: { inc: Incident; className?: string }) {
   const q = useTrajectory(inc.id)
-  const steps = q.data ?? []
+  const notOnBackend = q.error instanceof ApiError && (q.error.code === 'NOT_IMPLEMENTED' || q.error.status === 404)
+  // Until GET /trajectory exists, rebuild the steps from the append-only audit history (nothing invented).
+  const hist = useHistory(notOnBackend ? inc.id : undefined)
+  const steps = notOnBackend ? fromHistory(hist.data ?? []) : (q.data ?? [])
   const [cursor, setCursor] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const last = steps.length - 1
@@ -38,18 +42,17 @@ export function TrajectoryPanel({ inc }: { inc: Incident }) {
     setPlaying((p) => !p)
   }
 
-  const notOnBackend = q.error instanceof ApiError && (q.error.code === 'NOT_IMPLEMENTED' || q.error.status === 404)
   const tokens = steps.reduce((n, s) => n + (s.tokens ?? 0), 0)
 
   return (
     <Panel
+      className={className}
       title={`Agent trajectory${steps.length ? ` · ${steps.length} steps` : ''}`}
-      actions={steps.length > 0 && <span className="type-sm text-muted font-mono">{tokens.toLocaleString()} tokens · autonomy {inc.agent.autonomy}</span>}
+      actions={steps.length > 0 && <span className="type-sm text-muted font-mono">{tokens.toLocaleString()} tokens · autonomy {inc.agent?.autonomy ?? '—'}</span>}
+      footer={notOnBackend ? 'Rebuilt from the append-only audit history: one step per recorded event (GET /trajectory is not on the backend yet).' : undefined}
     >
-      {q.isLoading ? (
+      {q.isLoading || (notOnBackend && hist.isLoading) ? (
         <SkeletonRows rows={3} />
-      ) : notOnBackend ? (
-        <EmptyState>Trajectory endpoint is not on the backend yet (T3-S2). The agent's steps are still in Audit History as agent events.</EmptyState>
       ) : steps.length === 0 ? (
         <EmptyState>No agent steps recorded.</EmptyState>
       ) : (
