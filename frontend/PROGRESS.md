@@ -3,7 +3,7 @@
 Branch: `frontend` (merged into `main` only by PR at checkpoints). Issues: label `ziad`, #1–#10.
 Visual rules: `docs/FRONTEND_DESIGN.md`. API contract: MASTER_PLAN §4.5 / §6.1.
 
-_Last updated: 4 Dec 19:50 BST (after CP1; `frontend-cp2` is merged into `frontend`)._
+_Last updated: 4 Dec 20:45 BST (CP2 backend `cae535a` tested from the UI)._
 
 ## Run it
 
@@ -25,8 +25,8 @@ npm run dev            # http://localhost:5173
 | T0-6 Gemini key + Ollama backup | #2 | ✅ Gemini verified (`gemini-3.5-flash`, JSON ~5.5 s; fallback `gemini-3.5-flash-lite` ~0.8 s). ⚠️ Ollama backup does **not** run on Ziad's Mac: Ollama 0.40.x needs macOS 14, this Mac is 13.4.1 (model `qwen2.5:7b-instruct` loads, then crashes with Metal `GGML_ASSERT(buf_dst) failed`, also with `num_gpu: 0`). Run the backup on the backend machine (macOS 14+/Linux) instead; the rules fallback still covers an LLM outage |
 | T1-Z1 S1 Overview, S2 Observe, S4 Config recompute | #3 | ✅ Verified on the live API (`origin/backend` b0eaed9): A 142× FIRING, B 4,080 removed → 7× no page, objective 99.9 → 99 makes A 14.2× not firing |
 | T1-Z2 S3 Scenario Lab | #4 | ✅ Done |
-| T2-Z1 S2 full chain (approve, execute, verify, close, history) | #5 | 🟡 UI built and working end to end on mocks (A, B, E, F, G, H). Live: history works; approve/execute/verify/close wait for the backend endpoints (T2-S2), and the UI shows `NOT_IMPLEMENTED` until then |
-| T2-Z2 Role gating + 409 toasts | #6 | 🟡 Gating and error toasts done; to re-check against the real 409s |
+| T2-Z1 S2 full chain (approve, execute, verify, close, history) | #5 | ✅ Verified from the UI on the real CP2 backend (`cae535a`, isolated instance): A approve → execute (202) → replay (200, original) → verify → close; F 409 RECENT_HUMAN_CHANGE; G resume → open_revert_pr → Git saga → VERIFYING; H escalated, no fix offered |
+| T2-Z2 Role gating + 409 toasts | #6 | ✅ Real codes seen in toasts: RECENT_HUMAN_CHANGE, SELF_HEAL_CONFLICT, APPROVAL_REQUIRED; closure gives 403 FORBIDDEN_ROLE (manager) and 409 VERIFICATION_REQUIRED. Note: the backend lets only SRE/Platform close; the UI also offers Close to the Service owner (server 403 wins) |
 | T3-Z1 Trajectory, autonomy, Saga timeline | #7 | 🟡 UI done and working in the simulator: trajectory scrubber with replay, Take over, plan Edit with diff (stored as correction), autonomy line (B: held at L1 → approval at L2 → agent executes at L3), Saga timeline. Live waits for `/trajectory`, `/agent/takeover`, `/plans/{pid}/edit` (T3-S2) |
 | T3-Z2 SLO Lab charts (72 h) | #8 | Later |
 | T4-Z1 Platform, Learn, polish | #9 | 🟡 Platform, Services and Changes pages live on the real API (`frontend-cp2`). Learn waits for `/calibration` |
