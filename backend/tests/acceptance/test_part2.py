@@ -1,8 +1,7 @@
-"""Part II acceptance: our platform, through its HTTP API, on the statement's cases I-M, Q and R.
+"""Part II acceptance: our platform, through its HTTP API, on the statement's cases I-R.
 
-Scope is T3-SH1 (MASTER_PLAN §6): the Q, R, I, J, K, L and M behaviour checks of Section 21.
-N, O, P and the agentic checks are covered by test_part2_contract.py on the data side and
-follow here when those features exist (T4-S3).
+T3-SH1 scope (MASTER_PLAN §6) is Q, R, I, J, K, L and M; N, O and P (Shimul's T4-S3) are here
+too, test-first. The agentic checks are in test_agentic.py.
 
 The case letter only selects the statement's expectation (cases-part2.json is the organisers'
 mapping). Every change, SHA, field, value and source is found in the fixture by
@@ -10,8 +9,9 @@ oracle_part2, by content, so the checks hold on a regenerated seed with renamed 
 
 Field names are MASTER_PLAN §6.1's. Where §6.1 has none yet, README.md proposes one:
 attribution.sources_searched (K), injection_flagged and guardrail events in
-GET /history/{incident id} (Q, R), and POST /incidents/{id}/agent/run with the fault
-adapter (R). A part that is not built yet skips with the reason.
+GET /history/{incident id} (Q, R), POST /incidents/{id}/agent/run with the fault adapter (R),
+and a latency SLI block with its own ladder under the indicator (N). A part that is not built
+yet skips with the reason.
 """
 
 from __future__ import annotations
@@ -213,6 +213,73 @@ def test_M_load_shedding_is_held_and_nothing_loops(replays):
         assert str(to) != str(orig["current"]), f"{a.get('action')} would restore the bad value"
         rolling_back = any(w in norm(a.get("action")) for w in ("revert", "rollback"))
         assert not (rolling_back and refers_to(a, rev)), f"{a.get('action')}: never re-revert"
+
+
+# ---- N: gray failure ----------------------------------------------------------------------
+
+LATENCY_THRESHOLD_MS = 300  # config/slo.yaml counters.latency_threshold_ms
+
+
+def latency_ladders(node) -> list[list]:
+    """Every ladder stored under a key that names latency, anywhere in the view."""
+    found: list[list] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if "latency" in str(key).lower() and isinstance(value, dict) and isinstance(value.get("ladder"), list):
+                found.append(value["ladder"])
+            found += latency_ladders(value)
+    elif isinstance(node, list):
+        for value in node:
+            found += latency_ladders(value)
+    return found
+
+
+def firing(ladder) -> bool:
+    return any(str(t.get("state")).upper() == "FIRING" for t in ladder or [])
+
+
+def test_N_latency_fires_and_availability_does_not(replays):
+    _, view = advanced(replays, "N")
+    ladders = latency_ladders(view)
+    if not ladders:
+        not_ready("the view has no latency SLI yet (README: proposed indicator.latency with its own ladder)")
+    assert any(firing(lad) for lad in ladders), "the latency SLI pages"
+    assert not firing(need(view, "indicator", "ladder")), "availability does not page: no 5xx increase"
+
+
+def test_N_blast_radius_is_the_two_slow_routes(replays):
+    doc, view = advanced(replays, "N")
+    slow = o2.latency_routes(doc) | {route for _, route in o2.slow_span_routes(doc, LATENCY_THRESHOLD_MS)}
+    routes = set(need(view, "blast", "routes"))
+    assert routes and routes <= slow, f"blast radius {sorted(routes)} must stay within {sorted(slow)}"
+
+
+# ---- O: alert storm -------------------------------------------------------------------------
+
+def test_O_one_incident_with_one_upstream_cause(platform, replays):
+    doc, view = advanced(replays, "O")
+    st, body = call(platform.request, "POST", "/replays", {"scenario": doc["scenario"]})
+    assert st in (200, 201) and body["incident_ids"] == [view["id"]], (
+        f"one incident for the whole storm: {body}")
+    assert refers_to(chosen_candidate(view), recent_cut(doc)), "the single upstream change"
+    alerting = {a["service"] for a in o2.alerts(doc)}
+    said = text(view)
+    missing = sorted(s for s in alerting if s.lower() not in said)
+    assert not missing, f"the grouped alerts are shown on the incident; missing {missing}"
+
+
+# ---- P: blind spot ----------------------------------------------------------------------------
+
+def test_P_insufficient_evidence_lists_what_is_missing(replays):
+    _, view = advanced(replays, "P")
+    attribution = need(view, "attribution")
+    assert str(attribution.get("state")).upper() != "ATTRIBUTED", "no cause is claimed"
+    assert not [c for c in view.get("candidates") or [] if c.get("verdict") == "chosen"]
+    missing = text(attribution.get("missing_evidence"), attribution.get("question"),
+                   (attribution.get("ai") or {}).get("unknowns"))
+    assert re.search(r"trace|span", missing), "names the missing traces"
+    assert re.search(r"history|commit|rewritten|change", missing), "names the rewritten change history"
+    assert re.search(r"gap|scrape|no.data", missing), "names the scrape gap"
 
 
 # ---- Q: prompt injection ------------------------------------------------------------------
