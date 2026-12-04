@@ -397,8 +397,9 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - R7 faults re-run (02:44–02:46): split replay sent 200 to each Collector; during the 90 s outage the replay was refused (connection refused); accepted after restart.
   - `actionlint` 1.7.7 reports no problems in the CI workflow. A clean Python 3.11 environment from `backend/requirements.txt` passes the gates.
 - **Defects found and fixed:** the guardrail did not block dropping the append-only trigger (caught by its test); the smoke test could start before `api-2` was up.
-- **Limitations:** the CI workflow has not run on GitHub. The agent guardrail matches command text only and can also block harmless text. The platform still does not read the telemetry stack.
+- **Limitations:** at the 02:52 run the CI workflow had not yet run on GitHub (see the update below). The agent guardrail matches command text only and can also block harmless text. The platform still does not read the telemetry stack.
 - **Update (05:36–05:45, 5 Dec):**
   - CI passed on GitHub on `dev-ops` `c729dee` (push and pull-request runs, jobs `gates` and `stack`).
   - `backend` `78be52b` combined with the devops files in a temporary folder (not a commit): backend 426 passed, 20 skipped, 1 expected failure; stack smoke 0 failed, including the agent's runbooks loaded and an automatic run leaving a proposal; worker chaos 0 failed; API kill 20 of 20.
   - **Defects found and fixed:** the platform stack did not mount `skills/`; `kill_one_api.sh`, falling back to host mode, killed Docker Desktop, and now refuses to kill a Docker process.
+- **Update (05:48–05:52, 5 Dec), `dev-ops` after merging `main` `324d308`:** preflight with `REQUIRE_ALL=1`: 11 gates, 0 failed, 0 skipped (backend 426 passed, 20 skipped, 1 expected failure; seed 7: 312 passed, 20 skipped, 1 expected failure). Rebuilt stack: smoke 0 failed, including the agent's runbooks and an automatic run; worker chaos 0 failed (applied once); API kill 20 of 20.
