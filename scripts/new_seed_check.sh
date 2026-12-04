@@ -8,7 +8,9 @@
 # Optional environment:
 #   OUT             where the fixtures go (default ${TMPDIR:-/tmp}/seed<SEED>). Never the repo's
 #                   fixtures/: the generator's own default would overwrite the committed set.
-#   PYTHON          interpreter, may carry arguments (default python3, else python; e.g. "py -3.11")
+#   PYTHON          interpreter, may carry arguments (e.g. "py -3.11"). Default: the backend's own
+#                   backend/.venv python if it exists, else python3, else python. It must be able to
+#                   import fastapi, or the checks against our API skip (a warning says so).
 #   MAKE_FIXTURES   the generator (default <repo>/tools/make_fixtures.py)
 #   CASES_DIR       folder with cases-part1.json (default <repo>/tests/acceptance)
 #   PYTEST_ARGS     extra pytest arguments (default: -q -rs)
@@ -19,7 +21,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SEED="${1:-${SEED:-7}}"
 OUT="${OUT:-${TMPDIR:-/tmp}/seed$SEED}"
+if [ -z "${PYTHON:-}" ]; then
+  for candidate in "$ROOT/backend/.venv/bin/python" "$ROOT/backend/.venv/Scripts/python.exe"; do
+    if [ -x "$candidate" ]; then PYTHON="$candidate"; break; fi
+  done
+fi
 PYTHON="${PYTHON:-$(command -v python3 || command -v python)}"
+# shellcheck disable=SC2086  # PYTHON may be "py -3.11"
+if ! $PYTHON -c "import fastapi" >/dev/null 2>&1; then
+  echo "!! $PYTHON cannot import fastapi: every check against our API will SKIP, so PASS would mean little." >&2
+  echo "!! Install backend/requirements.txt into it, or set PYTHON to backend/.venv's python." >&2
+fi
 MAKE_FIXTURES="${MAKE_FIXTURES:-$ROOT/tools/make_fixtures.py}"
 export CASES_DIR="${CASES_DIR:-$ROOT/tests/acceptance}"
 
