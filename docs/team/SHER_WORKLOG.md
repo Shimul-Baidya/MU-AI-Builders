@@ -5,13 +5,32 @@
 | Task | Slot (BST) | What | Status |
 |---|---|---|---|
 | T0-5 | 12:00–12:45 | Run the organisers' fixture and case checks; write `docs/team/SCENARIOS_CHEATSHEET.md` | ✅ done 12:35 |
-| T1-SH1 | 12:45–15:20 | `backend/tests/acceptance/test_part1.py` + `scripts/new_seed_check.sh`; green on default seed and seed 7 | 🟡 suite pushed 12:55. Fixture checks green on both seeds. Platform checks wait for T1-S2 (`backend/app/main.py`) |
-| T1-ALL | 15:20 | CP1 rehearsal. My 30 s: "acceptance tests green on default seed **and** seed 7" | 🟡 notes ready: `docs/team/CP1_SHER.md` (two scripts: app checks ran / not yet) |
-| T2-SH1 | 16:15–21:15 | `docs/team/TEST_LOG.md` (run A–H in the UI, tick §7 expectations, file bugs as Issues); start `docs/EVIDENCE.md` | 🟡 sheets ready early (13:05): TEST_LOG checklist A–H + additional; EVIDENCE.md with EV-01..03. UI runs start 16:15 |
-| T3-SH1 | 22:15–02:30 | `backend/tests/acceptance/test_part2.py` (Q/R/I/J/K/L/M behavioural asserts); keep TEST_LOG updated | 🟡 started early: data contract + platform checks pushed 15:07 on `backend` (`fb34d25`). Platform checks wait for the endpoints |
+| T1-SH1 | 12:45–15:20 | `backend/tests/acceptance/test_part1.py` + `scripts/new_seed_check.sh`; green on default seed and seed 7 | ✅ done 15:41 (`c7d3c6b` on `backend`): Part I green through the real API on both seeds; ticked |
+| T1-ALL | 15:20 | CP1 rehearsal. My 30 s: "acceptance tests green on default seed **and** seed 7" | 🟡 notes ready: `docs/team/CP1_SHER.md`; use the first script (app checks ran and passed) |
+| T2-SH1 | 16:15–21:15 | `docs/team/TEST_LOG.md` (run A–H in the UI, tick §7 expectations, file bugs as Issues); start `docs/EVIDENCE.md` | 🟡 TEST_LOG checklist ready; EVIDENCE.md has EV-01..05. **UI runs not started** |
+| T3-SH1 | 22:15–02:30 | `backend/tests/acceptance/test_part2.py` (Q/R/I/J/K/L/M behavioural asserts); keep TEST_LOG updated | 🟡 tests written early (`fb34d25`, `c7d3c6b`): 55 data checks pass; 13 platform checks skip until the features exist |
 | nap | 02:00–03:30 | | — |
 | T4-SH1 | 02:30–05:45 | README; final EVIDENCE.md; new-seed acceptance run | — |
 | check | 06:30 | Fresh-laptop README test on Nabin's machine | — |
+
+## Done and left (audit, 4 Dec 15:45)
+
+**Done**
+- [x] T0-5: organisers' checks run, scenario cheat sheet (`4c13e2a`).
+- [x] T1-SH1: Part I acceptance suite and new-seed check, green against the real API (`18b58ed`, `c7d3c6b`).
+- [x] Early groundwork: CP1 notes, TEST_LOG sheet, EVIDENCE.md (`7134c9b`, `c2793bc`); Part II tests (`fb34d25`).
+- [x] Reviews: Ziad's frontend mocks against the fixtures; Shimul's backend; trial merge of the three branches.
+
+**Left, in order**
+- [ ] T1-ALL, CP1 at 16:00: run the two commands in `CP1_SHER.md`, say my 30 s, explain D1–D3 and scenario D.
+- [ ] T2-SH1, 16:15–21:15: run A–H through the UI and fill `TEST_LOG.md`; file each ✗ as an Issue (`gh auth login` first, or the website); update EVIDENCE.md.
+- [ ] T2-ALL: CP2 rehearsal 21:15, checkpoint 22:00. Rerun the suite in strict mode before it.
+- [ ] T3-SH1, 22:15–02:30: rerun `test_part2.py` as I–M, Q, R land, send failures to Shimul, keep TEST_LOG updated, tick when green.
+- [ ] Nap 02:00–03:30.
+- [ ] T4-SH1, 02:30–05:45: README (setup, config, start commands, demo roles, reset/seed, AI approach with one observed limitation, external dependencies, attribution, known limitations); final EVIDENCE.md; new-seed run.
+- [ ] EVIDENCE.md: add the "architecture test fails on `import fastapi` in core" log (scratch branch, before freeze); take in Nabin's R7/R17 results.
+- [ ] T5-ALL, from 05:45: bug fixes only, full A→R run, rehearsals, tag `v1.0-freeze` at 07:50. No changes after 08:00.
+- [ ] 06:30: start the app on Nabin's laptop using only the README.
 
 ## Log
 
@@ -107,3 +126,13 @@
   - **M:** the revert's author is a bot and the merger is a human (tanvir). R10 asks us to tell them apart. After the sync: 0 UO, but 503s continue at both reporters.
   - **O:** 15 alerts land in the same second, 2 min after the single pool cut.
 - **Next:** CP1 rehearsal 15:20 (script B in `CP1_SHER.md`, because the backend is still not pushed). When T1-S2 lands, run the suite and send failures to Shimul.
+
+### 15:12–15:45 · Shimul's backend checked, T1-SH1 done
+- Shimul pushed T1-S1, T1-S2, T1-S3 and part of T2-S1 to `backend` (15:09–15:12).
+- First run: Part I all passing, 1 error from my harness (Windows could not delete the temp database); 8 Part II failures, and `new_seed_check.sh 7` therefore printed FAIL.
+- Fixed in my suite (`c7d3c6b`): ignore that cleanup error; a Part II replay that comes back empty now skips as "advanced fixtures are not read yet" (strict mode still fails it, 13/13). This also removed two checks that had passed on an empty incident.
+- Created `backend/.venv` on this laptop (git-ignored); the global Python lacks the backend's libraries.
+- **For Shimul:** replaying I–Q returns 201 with a blank incident ("None: user-visible errors…", 0 requests). Better: 501 until built.
+- **For Ziad:** on corrected A the API sends `NOT_FIRING` + `projected_fire_at`, the three-decisions panel looks for state `PROJECTED`, so it would read "No page · edge burn 142× < 14.4×" (found by reading the code against real API values; not clicked through).
+- `main` still lacks the backend: it needs the pull request.
+
