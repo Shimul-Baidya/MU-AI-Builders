@@ -26,6 +26,7 @@ from adapters.fixtures import FixtureSource, UnknownScenario, parse
 from adapters.reasoning.rules import RulesReasoner
 from adapters.remediation.simulated_cluster import SimulatedCluster
 from adapters.store.sqlite import SqliteStore, db_path_from_env
+from app.ai import Sardar, load_env
 from core import commands, lifecycle, verify
 from core.model import Bundle
 from core.pipeline import Result, args_hash, run
@@ -48,8 +49,10 @@ class ApiError(Exception):
 
 
 config = YamlConfig(CONFIG_DIR)
+load_env(REPO_ROOT / ".env")  # secrets only from the git-ignored .env; real environment variables win
 store = SqliteStore(db_path_from_env(REPO_ROOT / "data" / "ops.db"))
 cluster = SimulatedCluster(store)
+sardar = Sardar(lambda: store, lambda name: config.load(name))
 REASONERS = {"rules": RulesReasoner()}
 
 
@@ -139,9 +142,15 @@ def overlay(view: dict, events: list[dict]) -> dict:
     return view
 
 
+def emergency_pattern(bundle: Bundle) -> str | None:
+    return bundle.context.get("declared_emergency_pattern") or (config.load("slo").get("safety") or {}).get(
+        "emergency_pattern")
+
+
 def view_of(incident_id: str) -> dict[str, Any]:
-    row, _, events, result = analyse(incident_id)
+    row, bundle, events, result = analyse(incident_id)
     view = overlay(result.view, events)
+    sardar.overlay(view, events, emergency_pattern(bundle))
     view.update({"id": incident_id, "created_at": row["created_at"], "observation_set_id": row["observation_set_id"],
                  "status": lifecycle.fold(events) or view["status"], "history_count": len(events)})
     return view
@@ -170,8 +179,7 @@ def readyz():
 def platform_status():
     slo = config.load("slo")
     return {"instance": INSTANCE, "version": VERSION, "api": "ok", "store": {"adapter": store.name, "ok": store.ping()},
-            "reasoning": {"configured": (config.load("agent").get("reasoning") or {}).get("adapter", "rules"),
-                          "active": reasoner().name},
+            "reasoning": sardar.status(),
             "telemetry": {"adapter": "fixtures", "dir": str(FIXTURES_DIR)}, "reading": slo.get("reading", "part1"),
             "incidents": len(store.incidents())}
 
@@ -206,6 +214,7 @@ def replay(body: JsonBody):
     result = run(bundle, config.load("slo"), config.load("agent"), reading, reasoner())
     for type_, payload in result.events:
         store.append(incident_id, type_, payload, "cha-bagan-ops", "platform")
+    sardar.schedule(incident_id, lambda: (analyse(incident_id)[3].view, emergency_pattern(bundle)))
     return {"replay_id": oid, "incident_ids": [incident_id], "deduplicated": False}
 
 
@@ -455,6 +464,14 @@ def resume(incident_id: str, request: Request, body: Annotated[dict | None, Body
     actor, role = who(body, request)
     return commit(incident_id, commands.resume(state_of(incident_id, events, result), actor, role,
                                                body.get("rationale")), actor, role)
+
+
+@api.post("/incidents/{incident_id}/explain")
+def explain(incident_id: str, request: Request):
+    """Ask the model again (R7). Advisory: it can request a review, never change the decision."""
+    _, bundle, _, result = analyse(incident_id)
+    actor = request.headers.get("x-actor") or "operator"
+    return sardar.explain(incident_id, result.view, emergency_pattern(bundle), actor)
 
 
 @api.get("/incidents/{incident_id}/cluster")
