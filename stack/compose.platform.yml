@@ -1,0 +1,113 @@
+# R17 (statement Section 18) and 14A: the platform API as two independently startable
+# instances behind a free local load balancer (nginx), with the worker as a separate process.
+# All three share one SQLite file (WAL) on one named volume, so idempotency keys and the
+# outbox are visible to every instance and any instance can serve any request.
+#
+# From the repo root:
+#   VITE_API_BASE=/api npm --prefix frontend run build     # optional: nginx then serves the UI on :8080
+#   docker compose -f stack/compose.platform.yml up -d --build
+#   open http://localhost:8080
+#   bash scripts/kill_one_api.sh                           # the R17 kill test
+# Full commands, expected results and troubleshooting: docs/team/STACK_RUNBOOK.md
+#
+# Matches the backend on main (4 Dec, 22:45 BST; run results in docs/EVIDENCE.md EV-12):
+# run from backend/, `uvicorn app.main:app` serves /api/... (including /api/healthz and
+# /api/readyz), the SQLite file comes from DATABASE_URL (or DB_PATH), config/ and fixtures/
+# are found one level above backend/, and INSTANCE_ID names the instance in /api/healthz.
+# The worker is `python -m worker.run`; with DISPATCH_INLINE=0 it is the only process that
+# applies actions, and the API instances only queue them in the shared outbox.
+# This is a separate compose project from the telemetry stack (stack/docker-compose.yml);
+# both can run at once.
+
+name: cha-bagan-platform
+
+x-backend: &backend
+  build:
+    context: ..                                  # repo root
+    dockerfile: stack/platform/Dockerfile
+  image: cha-bagan-ops-ai/backend:local
+  env_file:
+    - path: ../.env                              # LLM key etc.; optional, never committed
+      required: false
+  environment: &backend-env
+    DATABASE_URL: sqlite:////app/data/platform.db   # absolute path on the shared volume
+    DB_PATH: /app/data/platform.db                  # same file; the acceptance suite accepts either name
+    # R13: own telemetry goes to the Collector if the telemetry stack is up (else the SDK just drops it).
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://host.docker.internal:4318
+    OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    # R17: only the separate worker applies queued actions. With "1" each API instance would also
+    # dispatch in process (the backend's default for a laptop without the worker).
+    DISPATCH_INLINE: "0"
+  volumes:
+    - platform-data:/app/data                    # shared SQLite file (WAL needs one host, not a network FS)
+    - platform-sim:/app/sim                      # simulated infra Git repo (sim/infra-mesh)
+    - ../config:/app/config                      # PUT /config/* edits are seen by both instances
+    - ../fixtures:/app/fixtures:ro               # fixtures regenerated with a new seed are used without a rebuild
+  extra_hosts:
+    - host.docker.internal:host-gateway          # needed on Linux; harmless on Docker Desktop
+
+services:
+  api-1:
+    <<: *backend
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8001"]
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: api-1                         # returned by /api/healthz and /api/platform/status
+      OTEL_SERVICE_NAME: cha-bagan-api
+      OTEL_RESOURCE_ATTRIBUTES: service.instance.id=api-1
+    ports: ["8001:8001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/api/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  api-2:
+    <<: *backend
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8002"]
+    # Start after api-1 has created the database and switched it to WAL. Two processes opening a
+    # brand-new SQLite file at the same moment can fail with "database is locked" on
+    # `PRAGMA journal_mode=WAL` (seen 4 Dec 20:17). Only `up` waits; a later `start api-2` does not.
+    depends_on:
+      api-1: { condition: service_healthy }
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: api-2
+      OTEL_SERVICE_NAME: cha-bagan-api
+      OTEL_RESOURCE_ATTRIBUTES: service.instance.id=api-2
+    ports: ["8002:8002"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/api/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  worker:
+    <<: *backend
+    command: [python, -m, worker.run]           # backend/worker/run.py: claims outbox rows with a lease
+    depends_on:
+      api-1: { condition: service_healthy }      # same reason as api-2
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: worker-1
+      WORKER_ID: worker-1                        # heartbeat name: worker@worker-1
+      OTEL_SERVICE_NAME: cha-bagan-worker
+      OTEL_RESOURCE_ATTRIBUTES: service.instance.id=worker-1
+
+  lb:
+    image: nginx:1.27.2-alpine                   # same pinned version as the organisers' stack/README.md
+    ports: ["8080:8080"]
+    volumes:
+      - ./lb/nginx.platform.conf:/etc/nginx/nginx.conf:ro
+      - ../frontend/dist:/usr/share/nginx/html:ro   # the UI build; empty until you build it
+    # nginx reaches api-1 and api-2 by service name on the compose network.
+    depends_on: [api-1, api-2]
+
+# No restart policy on the API instances on purpose: the R17 kill test must leave the
+# killed instance down until scripts/kill_one_api.sh --restore (or `start api-1`) brings it back.
+
+volumes:
+  platform-data: {}
+  platform-sim: {}

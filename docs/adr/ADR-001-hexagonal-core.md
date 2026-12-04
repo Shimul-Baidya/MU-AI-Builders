@@ -19,14 +19,15 @@
 
 1. **`backend/core/` is pure Python.** It imports only the standard library and other `core` modules. Standard-library modules that do I/O are also banned in core: `sqlite3`, `urllib`, `http`, `socket`, `ssl`, `subprocess` and the mail and FTP clients.
 2. **The core owns the ports**, defined as `typing.Protocol` classes in `core/ports.py`:
-   - driven: `MetricsQuery`, `LogQuery`, `TraceQuery`, `ChangeEvent`, `Remediation`, `Reasoning`, `Notification`, `AuditStore`, `Clock`;
+   - driven: `MetricsQuery`, `LogQuery`, `TraceQuery`, `ChangeEventSource`, `Remediation`, `Reasoning`, `Notification`, `AuditStore`, `Clock`;
    - driving: `IncidentCommand`, used by the REST API and therefore by the UI.
+   - Today (4 Dec) one `TelemetrySource` port loads a whole observed window from the fixtures. The three query ports are declared and get their live adapters in T4-S1.
 3. **Adapters live in `backend/adapters/`**, at least two per telemetry port:
 
    | Port | Adapters |
    |---|---|
    | MetricsQuery / LogQuery / TraceQuery | fixtures, prometheus / loki / tempo |
-   | ChangeEvent | fixtures (git, gitops, k8s_audit, feature_flag), git |
+   | ChangeEventSource | fixtures (git, gitops, k8s_audit, feature_flag), git |
    | Remediation | simulated_cluster, git_pr |
    | Reasoning | llm, rules, fault (with a circuit breaker around llm) |
    | AuditStore | sqlite |

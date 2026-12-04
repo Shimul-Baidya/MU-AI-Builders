@@ -13,9 +13,24 @@ curl -X POST localhost:8001/api/replays -H 'content-type: application/json' -d '
 curl localhost:8001/api/incidents
 ```
 
+**R17 (two instances, separate worker).** Both API instances share one database; the worker is a separate process:
+
+```bash
+DISPATCH_INLINE=0 INSTANCE_ID=api-1 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8001
+DISPATCH_INLINE=0 INSTANCE_ID=api-2 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8002
+WORKER_ID=w1 .venv/bin/python -m worker.run       # then nginx with ../stack/lb/nginx.conf on :8080
+```
+
+Without `DISPATCH_INLINE=0` (development), each API process dispatches the outbox itself; it is still safe
+with two instances, because a claim is atomic and the effect is recorded once.
+
 Environment variables (all optional): `DB_PATH` or `DATABASE_URL=sqlite:///...` (default `../data/ops.db`),
 `CONFIG_DIR` (default `../config`), `FIXTURES_DIR` (default `../fixtures`), `ALLOWED_FIXTURE_ROOTS`
-(extra directories that `POST /replays {fixtures_dir}` may read), `CORS_ORIGINS`, `INSTANCE_ID`.
+(extra directories that `POST /replays {fixtures_dir}` may read), `CORS_ORIGINS`, `INSTANCE_ID`, `DISPATCH_INLINE`
+(`0` = a separate worker dispatches), `WORKER_ID`, `SQLITE_BUSY_TIMEOUT_MS` (default 10000: how long a write
+waits for the shared store's lock before it is refused). The model provider is read from the repo-root `.env`
+(`LLM_ENDPOINT`, `LLM_MODEL`, `LLM_API_KEY`; only `LLM_*` keys are read); without a key the rules adapter
+answers, labelled `rules (fallback: LLM not configured in .env)`. Tests always run without a key.
 
 ## Check
 
@@ -27,8 +42,9 @@ tools/judge_check.sh 7                             # new seed + renamed ids/SHAs
 `judge_check.sh` is expected to fail `test_fixture_contract::test_ground_truth_present` (the case file pins
 the original SHA, which the script renames on purpose). Every Part I product check must pass.
 
-`tests/acceptance/test_part2.py` (Sher, T3-SH1) was written before the Part II features: today 2 pass, 3 skip and
-8 fail (I, J, K, L, M, Q). Those 8 are the CP2/CP3 backlog, not regressions; they turn green as T2-S4 and T3-S1..S4 land.
+Part II acceptance checks (Sher, T3-SH1) were written before the Part II features. They skip while a feature is
+missing ("advanced fixtures are not read yet") and fail once it answers wrongly; `STRICT_ACCEPTANCE=1` turns the
+skips into failures. The decision chain (`test_chain.py`) and autonomy checks (`test_agentic.py`) pass.
 
 ## The chain (`core/pipeline.py`, Pipes and Filters)
 
@@ -42,6 +58,10 @@ the original SHA, which the script renames on purpose). Every Part I product che
 | Guard (R4/R5) | `core/safety.py` | Chain of Responsibility: HumanRecency, Emergency, SelfHealOwnership, SyncWindow, Idempotency, BlastRadius, Autonomy, Approval. All guards run and are recorded |
 | Lifecycle | `core/lifecycle.py` | Section 9 transitions only; anything else raises `InvalidTransition` (409) |
 | Explain | `adapters/reasoning/rules.py` | Commit intent + narrative + unknowns from computed facts (advisory; never policy) |
+| Commands (R5/R6) | `core/commands.py` | Attribution review, approvals bound to an args hash, execute (fields → 404 → idempotency → approval → state), verification outcome, closure, resume; every refusal is an event |
+| Verify (R6) | `core/verify.py` | Simulated post-action window: `cause_removed` (live value = intended) separate from `symptom_resolved` (SLI ≥ objective for the hold) |
+| AI step (R7/R16) | `app/ai.py`, `adapters/reasoning/{llm,prompts,breaker}.py`, `core/agent/{guardrails,injection}.py` | Gemini explain step in the background; output guardrail; flash-lite retry; breaker; labelled rules fallback; cause disagreement → NEEDS_REVIEW |
+| Dispatch (R17) | `app/main.py` `dispatch_pending`, `worker/run.py`, `adapters/remediation/simulated_cluster.py` | Outbox claimed with a lease; effect recorded once; simulated cluster, Argo self-heal and Git PR saga (labelled simulated) |
 
 ## Decisions (for Nabin's ADRs)
 
@@ -68,11 +88,16 @@ the original SHA, which the script renames on purpose). Every Part I product che
 `GET /healthz`, `GET /readyz`, `GET /platform/status`, `POST /replays {scenario, reading?, fixtures_dir?, overrides?}`,
 `GET /incidents`, `GET /incidents/{id}`, `GET /incidents/{id}/history` (= `/history/{id}`), `GET /services`,
 `GET /revisions?object=Kind/name`, `GET|PUT /config/slo`, `GET /config/agent`, `POST /autonomy {level}`,
-`POST /kill-switch {on}`. Errors: `{"error": CODE, "message": text, "detail": {...}}`.
+`POST /kill-switch {on}`, and per incident `POST /incidents/{id}/attribution | approvals | actions | verification |
+closure | resume | explain`, `GET /incidents/{id}/cluster`. Errors: `{"error": CODE, "message": text, "detail": {...}}`;
+409 codes: APPROVAL_REQUIRED, RECENT_HUMAN_CHANGE, SELF_HEAL_CONFLICT, KILL_SWITCH_ON, INVALID_TRANSITION,
+VERIFICATION_REQUIRED, NOTHING_TO_CONFIRM; 403 FORBIDDEN_ROLE; 404 UNKNOWN_REFERENCE; 503 STORE_UNAVAILABLE
+(fail-closed: the store cannot be written, so nothing is executed or queued; `/readyz` is 503 too). Every response carries
+`x-served-by: <instance>`.
 
 ## Not built yet (honest list)
 
-Approvals/execution/verification endpoints (T2-S2/S3), LLM and fault reasoning adapters + output guardrails
-(T2-S4, T3-S2), agent loop (T3-S1), Git-PR saga (T3-S3), Part II advanced fixtures (only partially parsed today:
-they answer NEEDS_REVIEW), live telemetry adapters (T4-S1), self-observability (T4-S2). DI from
+Four-role agent crew, trajectory and fault adapter (T3-S1, T3-S2), a real Git repository for the PR saga with
+compensation (T3-S3; simulated today), Part II advanced fixtures (only partially parsed today: they answer
+NEEDS_REVIEW), live telemetry adapters (T4-S1), self-observability beyond `/platform/status` (T4-S2). DI from
 `config/adapters.yaml` is still hard-wired in `app/main.py`.

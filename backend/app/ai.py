@@ -24,6 +24,7 @@ from pathlib import Path
 from adapters.reasoning import prompts
 from adapters.reasoning.breaker import CircuitBreaker
 from adapters.reasoning.llm import LlmClient, LlmError
+from core import commands, lifecycle
 from core.agent import guardrails
 
 ACTOR, ROLE = "sardar", "agent"
@@ -123,7 +124,7 @@ class Sardar:
             reason = "per-minute call budget used up (reasoning.llm.max_calls_per_minute)"
             self._record(incident_id, "reasoning_skipped", {**base, "reason": reason, "fallback": "rules"})
             return self.overlay(view, self.get_store().stream(incident_id), emergency_pattern)
-        timeout = client.timeout + 5
+        timeout = client.timeout * getattr(client, "attempts", 1) + 5
         try:
             text, meta = self.pool.submit(client.complete, msgs).result(timeout=timeout)
         except (LlmError, PoolTimeout, Exception) as exc:  # any failure falls back to rules, labelled
@@ -159,6 +160,14 @@ class Sardar:
             self._record(incident_id, "ai_disagreement",
                          {"facts_hash": fh, "disagreements": disagreements,
                           "resolution": "the rules' attribution and plan stand; a human review is requested"})
+        cause = next((d for d in disagreements if d["field"] == "cause"), None)
+        if cause:  # MASTER_PLAN §5.3 step 9: show both readings and set NEEDS_REVIEW (when the lifecycle allows it)
+            status = lifecycle.fold(self.get_store().stream(incident_id))
+            if status and commands.can_move(status, "NEEDS_REVIEW"):
+                self._record(incident_id, "review_requested",
+                             {"by": ACTOR, "reason": "the AI and the rules chose different causes; a human decides",
+                              "rules": cause["rules"], "llm": cause["llm"],
+                              "status": lifecycle.transition(status, "NEEDS_REVIEW")})
         return self.overlay(view, self.get_store().stream(incident_id), emergency_pattern)
 
     def schedule(self, incident_id: str, view_fn: Callable[[], tuple[dict, str | None]]) -> None:

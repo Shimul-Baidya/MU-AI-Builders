@@ -178,3 +178,35 @@
 - EVIDENCE EV-10 labelled **simulated**; R4, R5, R6, R12 updated. TEST_LOG session 2. README status updated.
 - Not yet on `main`: `backend` and `frontend` merge cleanly in a trial merge; PRs not opened.
 
+### 21:27–22:40 · Merged main checked; README and evidence brought up to date
+- Shimul merged PR #56 (backend: chain, simulated cluster, Gemini AI step) and PR #55 (frontend) into `main` at 21:14 (`e90d9c0`). #45 and #53 are closed (Ziad's fixes); #46–#51 and #54 are still open.
+- Merged `main`: 348 passed, 36 skipped, 1 expected failure (#51); Part I 164; strict chain and agentic 17 passed; seed 7 PASS (EV-11).
+- Demo on this laptop restarted on `e90d9c0` with a fresh database. The CP1 practice data is kept as `data/ops-cp1-backup.db`. No `.env` here, so the AI note is the labelled rules fallback.
+- README updated: status, demo steps for the full chain, roles (close needs SRE on-call or Platform engineer), the `.env` AI key, AI approach (how it runs, Gemini flash-lite, breaker, two observed limitations), test results, known limitations.
+- Checkpoint 2 time: the rulebook says 22:00; Shimul's STATUS.md (PR #57) says 00:00. To confirm with the team.
+
+### 22:43–22:50 · Latest main, live Gemini on this laptop
+- PRs #57 (team status) and #58 (worker, AI retry, a cause disagreement → NEEDS_REVIEW) merged at 22:40 (`b5bd88f`). Fast-forwarded.
+- Newest main: 358 passed, 36 skipped, 1 expected failure (#51); strict chain and agentic 17 passed; seed 7 PASS.
+- My Gemini key in the git-ignored `.env`. The demo was restarted on `b5bd88f` with live AI; the previous demo data was kept as `data/ops-precp2-backup.db`.
+- Live Gemini (flash-lite) on A, B, F, G, H between about 22:44 and 22:49:
+  - A answered in 4 s and agreed with the rules;
+  - later calls got HTTP 503 or an 8 s timeout, and the breaker opened;
+  - H answered and agreed.
+  - Every failure was labelled as the rules fallback, and no status changed.
+- `config/slo.yaml` had been saved at 0.99 from the Configuration page (22:44); restored to 0.999.
+- README: AI section (disagreement → NEEDS_REVIEW, 8 s timeout and one retry, the 503 run), R17 worker line, results.
+
+### 23:20–23:32 · Shimul's checklist and the demo rehearsal (EV-14)
+- Pulled `main` (#61 safer DB start and fail-closed writes; then #59 Nabin's stack). `.env` rebuilt from `.env.example` with `gemini-3.5-flash` and the `-lite` fallback; fresh database (old one moved aside); launcher forces the real API.
+- Rehearsed A, F, G, H, Ask AI again and D on a separate copy with live Gemini: all behaved. Filed #62 (D hides the AI note); added the G toast finding to #54.
+- `bdbbdf2`: 361 passed, 36 skipped, 1 expected failure; seed 7 PASS.
+
+
+### 00:06–02:30 (5 Dec) · Practice, A–H walk-through, final-run preparation
+- Clean demo restarts for practice (old databases kept as `data/ops-practice-*.db`); `config/` restored after each.
+- Gemini timing (00:14): `gemini-3.5-flash` 21.7 s for a one-word prompt (limit 8 s), `gemini-3.5-flash-lite` 1.5 s. README limitation and EV-15.
+- All eight Part I cases clicked through in the browser on a separate copy (00:46–00:57, EV-15, TEST_LOG session 4). Filed #64 (rejected action stays HELD), #65 (B ruled-out wording), #66 (Lab override hint, fallback label overflow).
+- Acceptance suite on a clean copy of `7333baa` (01:19): 296 passed, 36 skipped, 1 expected failure (#51).
+- README status (nginx and two APIs are built), known limitations and open bugs updated.
+- Prepared the final run for when the Part II and agent work lands: full suite, seed 7, the organisers' checkers and a per-requirement summary, then README results, the final EVIDENCE entry and the T3-SH1/T4-SH1 ticks.

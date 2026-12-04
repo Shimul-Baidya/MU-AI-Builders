@@ -10,7 +10,8 @@ reasoning:
     model_env: LLM_MODEL
     endpoint_env: LLM_ENDPOINT
     api_key_env: LLM_API_KEY
-    timeout_seconds: 30
+    timeout_seconds: 8      # per attempt; a timeout, 429 or 5xx is retried once on retry_model
+    retry_model: gemini-3.5-flash-lite   # separate quota; LLM_FALLBACK_MODEL in .env overrides it
     reasoning_effort: low   # Gemini "thinking" budget: low answers in ~2-3 s instead of ~9 s; remove for Ollama if refused
     max_calls_per_minute: 5  # stay under the free tier's per-minute limit; background explanations queue
   breaker:                  # circuit breaker on the LLM adapter: open -> fall back to rules (labelled)
@@ -42,6 +43,12 @@ budgets:                    # per incident unless stated
   max_wall_clock_seconds: 300
   max_identical_plans: 2
   max_actions_per_hour: 3   # whole platform
+
+worker:                     # R17: the outbox dispatcher runs as its own process: python -m worker.run
+  poll_seconds: 1
+  lease_seconds: 30         # a claim older than this belongs to a dead worker and is taken over
+  stale_after_seconds: 15   # no heartbeat for this long: readiness "degraded", alert worker_stalled
+  queue_age_alert_seconds: 60
 
 approvals:
   timeout_minutes: 10

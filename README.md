@@ -9,7 +9,7 @@ At 02:05 payments fail at 14.2 % while every pod is green. The platform answers 
 
 **The Sardar runs the work; the Owner makes the big decisions.** Rules decide, the AI explains, a human approves.
 
-> **Status (4 Dec, 20:50 BST).** Scenarios A–H run end to end through the API and the UI. The decision chain (approve → execute → replay → verify → close) works against a **simulated** cluster on the `backend` branch (`cae535a`) and is merging into `main` for checkpoint 2. The Gemini adapter and Part II (I–R) are in progress. See [Known limitations](#known-limitations). This README is updated at each checkpoint.
+> **Status (5 Dec, 02:30 BST, `main` @ `7333baa`).** Scenarios A–H run end to end through the API and the UI: detect → attribute → plan → safety chain → approve → execute → idempotent replay → verify → close, against a **simulated** cluster, with an append-only history that survives a restart. The AI step runs on Gemini with a labelled rules fallback. Two API instances and a separate worker run behind nginx (kill tests in EVIDENCE EV-12). Not built yet: the agent loop (trajectory, take over, plan edit run on the UI's labelled simulated backend only), Part II (I–R) and the 72 h SLO Lab. See [Known limitations](#known-limitations).
 
 ## Contents
 - [Quick start](#quick-start)
@@ -63,9 +63,9 @@ npm run dev
 ```
 Open **http://localhost:5173**. On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the script policy.
 
-The top bar must show **API ok**. If it shows a yellow "API unreachable" banner, the backend is not running: the UI then falls back to built-in mock data, and nothing it shows is from our backend.
+The top bar must show **API ok** and the sidebar switch must say **Real API**. If you see a yellow "API unreachable" banner, the backend is not running and the UI is showing built-in mock data. The **Simulated backend** switch is only for features the backend does not have yet (agent trajectory, take over, plan edit) and is labelled whenever it is on. Nothing shown in either mode comes from our backend.
 
-**4. Secrets (optional today).** Copy `.env.example` to `.env` and fill in your own model key. `.env` is git-ignored; never commit it. The rules adapter needs no key.
+**4. AI key (optional).** Copy `.env.example` to `.env` in the repo root and set `LLM_MODEL=gemini-3.5-flash-lite` and your own `LLM_API_KEY` (Google AI Studio, free tier). The backend reads the `LLM_*` lines at start-up. `.env` is git-ignored; never commit it. Without a key everything still works: the explanation comes from the rules adapter and is labelled `RULES FALLBACK`.
 
 ## Run the demo
 
@@ -73,10 +73,17 @@ The top bar must show **API ok**. If it shows a yellow "API unreachable" banner,
    - Top cards: edge SLI 85.80 %, burn **142×**, budget 1.64 % used, **SEV-1**.
    - **D2 · Root cause**: `DestinationRule/ledger-service`, `maxConnections` **200 → 20**, commit `a41f9c2`. The older change 100 → 200 is ruled out (wrong direction).
    - **D3 · Next decision**: the revert is **HELD** by HumanRecencyGuard, because a human changed it 4 minutes earlier.
-2. **Inject B** → 4,080 canary failures removed → users see 0.70 % → 7× → **no page**, SEV-2, the canary is blamed, not the service.
-3. **Configuration** → objective 99.9 → **99** → **Save and recompute** → A drops to 14.2×, tier 1 not firing, SEV-2, recomputed from stored data with no re-ingest. Set it back to 99.9 afterwards.
-4. Optional: **F** (held: tanvir, 22 min, `EMERGENCY-1142`), **G** (refused: Argo CD self-heal owns the object; the Git PR path is offered), **H** (escalated, no repeat of the failed rollback).
-5. **Audit History** (left menu) shows every event, append-only, oldest first.
+2. **The decision chain on A** (role: SRE on-call):
+   - **Execute** first: refused with `RECENT_HUMAN_CHANGE` (who, how long ago).
+   - **Approve**: the dialog shows the exact arguments and their hash; a rationale is required.
+   - **Execute**: the simulated cluster applies it.
+   - **Re-submit (same key)**: "replayed, no effect"; the original outcome comes back.
+   - **Run verification**: *cause removed* ✓ and *symptom resolved* ✓, recorded separately.
+   - **Close incident** (needs a verification first).
+3. **Inject B** → 4,080 canary failures removed → users see 0.70 % → 7× → **no page**, SEV-2, the canary is blamed, not the service.
+4. **F** (held: tanvir, 22 min, `EMERGENCY-1142`), **G** (rollback **refused**: Argo CD self-heal owns the object → *Resume to try open_revert_pr* → the Git revert path), **H** (escalated to a human, no repeat of the failed rollback).
+5. **Configuration** → objective 99.9 → **99** → **Save and recompute** → A drops to 14.2×, tier 1 not firing, SEV-2, recomputed from stored data with no re-ingest. Set it back to 99.9 afterwards.
+6. **Audit History** (left menu) shows every event, append-only, oldest first. Stop and restart the backend: incidents, budget and history are still there.
 
 Switch **reading** to **corrected** in the Lab for the statement's Section 17 numbers: for example A then shows a projected page at 02:06:05.
 
@@ -88,7 +95,7 @@ The role switcher in the top bar decides what the UI offers; the backend re-chec
 |---|---|
 | SRE on-call | Approve, execute, verify, close |
 | Platform engineer | Approve, execute, verify, close |
-| Service owner | Confirm or correct an attribution; execute, verify, close |
+| Service owner | Confirm or correct an attribution; execute and verify (not approve or close) |
 | Eng manager | Read only: impact, budget and history |
 
 The autonomy level (L0–L3) and the **kill switch** are also in the top bar. The kill switch drops every incident to L0 (observe only).
@@ -100,9 +107,9 @@ Behaviour comes from `config/`, not from code. Changing a value recomputes store
 | File | What it sets |
 |---|---|
 | `config/slo.yaml` | Reading (`part1` or `corrected`), objective (99.9 %), budget window (30 days), the three exclusions, the four-tier burn ladder, the human-change hold (30 min), the `EMERGENCY-` pattern, verification hold, the 72 h counter settings |
-| `config/agent.yaml` | Reasoning adapter (`rules`, `llm`, `fault`), autonomy per action, tool allowlist, agent budgets, approval timeout (never auto-approves) |
+| `config/agent.yaml` | Reasoning adapter (`llm` by default, `rules`, `fault`), model call rate limit and timeout, circuit breaker, autonomy per action, tool allowlist, agent budgets, approval timeout (never auto-approves) |
 | `config/adapters.yaml` | Which adapter serves each port (fixtures, Prometheus, Loki, Tempo, Git, simulated cluster, SQLite) |
-| `.env` | Model endpoint, model name and key; database location (`DATABASE_URL` or `DB_PATH`) |
+| `.env` (repo root) | `LLM_ENDPOINT`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_FALLBACK_MODEL`. The backend reads only the `LLM_*` lines; a real environment variable wins |
 
 Environment variables the backend reads:
 
@@ -153,7 +160,7 @@ From `backend/`, with the virtual environment above:
 | `../scripts/new_seed_check.sh 7` | Regenerates the fixtures with seed 7 and runs the acceptance suite on them. It uses `backend/.venv`'s Python and warns if the chosen Python cannot import FastAPI (the API checks would only skip). On Windows run it from Git Bash |
 | `STRICT_ACCEPTANCE=1 pytest tests/acceptance -q` | A check for a feature not built yet fails instead of skipping |
 
-Results on `backend` @ `cae535a` (4 Dec 20:40): **333 passed, 36 skipped, 1 expected failure** (#51); seed 7: 296 passed, 36 skipped, 1 expected failure. Part I acceptance 164 passed (5 don't apply). On Windows, if pytest reports `PermissionError … pytest-of-<user>`, add `--basetemp=<any writable folder>`.
+Results on `main` @ `bdbbdf2` (4 Dec 23:30; `0d5ad6c` adds only stack files and docs): **361 passed, 36 skipped, 1 expected failure** (#51); seed 7: 296 passed, 36 skipped, 1 expected failure. Part I acceptance 164 passed (5 don't apply). Skipped checks are Part II and agent features not built yet, or checks that don't apply to a case. On Windows, if pytest reports `PermissionError … pytest-of-<user>`, add `--basetemp=<any writable folder>`.
 
 The organisers' own checks (standard library only, from the repo root): `python tools/check_fixtures.py` and `python tests/check_cases.py`.
 
@@ -168,9 +175,14 @@ Every result we claim, with its label (implemented, simulated, measured, propose
 - **Outputs:** one JSON object: the chosen candidate, commit intent (`mistake`, `deliberate_mitigation` or `ambiguous`, with the words it relied on), a narrative and the unknowns, citing evidence IDs.
 - **Checked by code:** the JSON schema; every cited ID must exist; it may only pick from the candidate list; no invented probabilities. It cannot raise its autonomy or close an incident.
 
-**Model:** Google Gemini `gemini-3.5-flash` through its OpenAI-compatible endpoint (fallback `gemini-3.5-flash-lite`), with Ollama `qwen2.5:7b-instruct` as the offline backup. Today the deterministic **rules adapter** fills the same port; it is also the fallback when the model fails or times out (circuit breaker, labelled in the UI).
+**How it runs:** the rules adapter always builds the incident view, so a page never waits on the model. The model runs once in the background after a replay, and again on **Ask AI again** (`POST /incidents/{id}/explain`). Its answer passes the output guardrail and is stored as a `reasoning_completed` event tied to a hash of exactly what it was shown; if the data or configuration changes, the note is marked stale. **The model never changes the attribution or the plan, and never approves or executes anything.** If it picks a different cause from the rules, the incident moves to **NEEDS_REVIEW** for a human to decide.
 
-**One observed limitation:** commit messages are ambiguous. "hotfix: cap ledger upstream connections during freeze" (scenario A) was read by Gemini as a deliberate mitigation in testing, while our rule treats a hotfix without an `EMERGENCY-` number as **ambiguous**. We keep the rule's reading, list the question under "Still unknown" and leave the decision to a human.
+**Model:** Google Gemini `gemini-3.5-flash-lite` through its OpenAI-compatible endpoint. Each attempt has an 8 s timeout; a timeout, HTTP 429 or 5xx is retried once (`retry_model` in `config/agent.yaml`). A circuit breaker opens after 3 failures, and every failure is answered by the rules adapter, labelled **RULES FALLBACK · reason** in the UI. In our runs a call took 2–7 s; `gemini-3.5-flash` timed out on the free tier. The offline Ollama backup was dropped: it did not run on our team's hardware.
+
+**Observed limitations:**
+- Provider availability: on the free tier we hit HTTP 429 on a shared key, and on 4 Dec at about 22:46 the provider answered HTTP 503 and timed out for A, B and F in a row. Each time the note was labelled as the rules fallback, the breaker opened after the third failure, and no status, cause or plan changed.
+- Latency: on 5 Dec at 00:14 a one-word prompt took 21.7 s on `gemini-3.5-flash` (our limit is 8 s) and 1.5 s on `gemini-3.5-flash-lite`. With `gemini-3.5-flash` as the primary, two of four incident notes fell back to rules; this is why the quick start sets `gemini-3.5-flash-lite`.
+- Commit messages are ambiguous. "hotfix: cap ledger upstream connections during freeze" (scenario A) was read by Gemini as a deliberate mitigation, while our rule treats a hotfix without an `EMERGENCY-` number as **ambiguous**. We keep the rule's reading, list the question under "Still unknown" and leave the decision to a human.
 
 ## Architecture
 
@@ -205,13 +217,13 @@ Kolapata Pay and every person, service and record in the fixtures are fictional.
 
 ## Known limitations
 
-As of 4 Dec, 20:10 BST. Each item is tracked as a task or an Issue.
-- **Decision chain (R5, R6, R12):** works with a simulated cluster; recovery is computed from the same observations, not measured (EVIDENCE EV-10). Open issues: the Git revert PR runs without a recorded approval (#54); after closing, the UI names the wrong plan step (#53).
-- **AI:** only the rules adapter runs; the Gemini adapter and breaker are in progress (T2-S4). The backend does not read `.env` by itself yet; export the variables or wait for that adapter.
-- **Part II (I–R):** the advanced fixtures are not read yet; replaying I–Q creates an empty incident (#49). The agent loop, guardrails, Git Saga and 72-hour evaluator are in progress (T3).
-- **Two API instances behind nginx (R17)** and the live telemetry adapters are drafted, not running.
-- Open bugs from the test sessions: #45–#51, #53, #54 (see [docs/team/TEST_LOG.md](docs/team/TEST_LOG.md)).
-- Saving the configuration can fail intermittently on Windows (#48); save again if the change does not appear.
+As of 5 Dec, 02:30 BST (`main` @ `7333baa`). Each item is tracked as a task or an Issue.
+- **Simulated remediation:** there is no real cluster or Git. A simulated cluster holds the live configuration, and recovery after a fix is computed from the same observations, not measured (labelled *simulated* in [docs/EVIDENCE.md](docs/EVIDENCE.md), EV-10). The Git revert runs as simulated saga steps; compensations are not built.
+- **Approvals:** at autonomy L2 an L2 action is ready without approval (#51), and the Git revert PR runs without a recorded approval (#54).
+- **Agent loop (R15, R16):** trajectory replay, take over and plan edit exist in the UI on its labelled simulated backend only (against the real API, Take over answers `NOT_IMPLEMENTED`); the backend agent loop and the fault adapter (scenario R) are in progress.
+- **Part II (I–R):** the advanced fixtures are not read yet; replaying I–Q creates an empty incident (#49). The 72-hour SLO Lab and the Learn page are not built.
+- **Two API instances behind nginx (R17):** `stack/compose.platform.yml` runs two APIs, a separate worker and nginx on :8080; kill tests passed on one team laptop (EVIDENCE EV-12). Live telemetry adapters are not built, so the platform does not read the telemetry stack yet.
+- **Open bugs:** #46–#51, #54, #60, #62 and #64–#66 (see [docs/team/TEST_LOG.md](docs/team/TEST_LOG.md)). Saving the configuration can fail intermittently on Windows (#48); save again if the change does not appear.
 
 ## Team
 
