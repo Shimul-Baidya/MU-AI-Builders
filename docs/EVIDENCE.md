@@ -46,14 +46,16 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-09 | §15 deliverable 12 (README) | The README's quick start brings the app up from a fresh clone | measured (Windows only; the teammate test on another laptop is at 06:30) | 20:20, 4 Dec, `9e5f3ab` |
 | EV-10 | R4–R6, R12 | The decision chain (approve, execute, replay, verify, close) works through the API and the UI, against a simulated cluster | simulated | 20:50, 4 Dec, `cae535a` (`backend`) + `c129da1` (`frontend`) |
 | EV-11 | R1–R6, R12 | Everything above still passes on merged `main` after PRs #55 and #56 (chain, UI, Gemini AI step) | simulated | 22:40, 4 Dec, `e90d9c0` |
+| EV-12 | R17, R5 | An API instance or the worker killed: no failed request through :8080; queued actions wait and run once; a replayed action is applied once | measured (remediation simulated) | 22:46, 4 Dec, `b5bd88f` + uncommitted stack files |
+| EV-13 | R7, R8 (test basis) | The organisers' telemetry stack ingests scenario I; counters backfill; the split-sampler and Collector-outage faults reproduce. The platform does not read the stack yet | measured (stack only) | 20:20–20:25, 4 Dec, same |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R4 | Recovery ladder with safety classification | EV-03, EV-10: F held, G refused (Git path offered), H escalated | simulated | 20:50, 4 Dec, `cae535a` |
 | R5 | Idempotent, reversible, audited execution | EV-10, EV-11: same key twice and at once gives one effect and two records, also after a restart. Undo not exercised | simulated | 22:40, 4 Dec, `e90d9c0` |
 | R6 | Full chain under injected failure; close only when verified | EV-10, EV-11: approve, execute, verify, close on A and G; closing before verification refused. Gap: #54 | simulated | 22:40, 4 Dec, `e90d9c0` |
-| R7 | OpenTelemetry Collector ingest | | not tested | |
-| R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | | not tested | |
+| R7 | OpenTelemetry Collector ingest | EV-13: the organisers' stack ingests scenario I, and both faults reproduce. The platform does not read the stack yet | measured (stack only); platform not tested | 20:20–20:25, 4 Dec, `8f6df5d` + uncommitted stack files |
+| R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | EV-13 shows the counters load into Prometheus (test basis only) | not tested | |
 | R9 | Evidence by query; joins; query budget | | not tested | |
 | R10 | Flags × reporter classification; four change sources; ranking | | not tested | |
 | R11 | Remediation through Git as a Saga | EV-10: simulated saga steps on G only. No real Git or compensations; no recorded approval (#54) | not tested | 20:50, 4 Dec, `cae535a` |
@@ -62,7 +64,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | R14 | Calibration, post-incident review, corrections reuse | | not tested | |
 | R15 | Bounded agent loop, human in the loop | Human checkpoints (approve, close, kill switch, autonomy) work (EV-10, EV-11); the agent loop and trajectory are not built in the backend | not tested | 22:40, 4 Dec, `e90d9c0` |
 | R16 | Guardrails (output, tool, policy, budget), injection | An output guardrail and an injection detector exist for the AI step (Shimul's unit tests). Q and R are not run through the API yet | not tested | 22:40, 4 Dec, `e90d9c0` |
-| R17 | Two API instances behind nginx; health and readiness | | not tested | |
+| R17 | Two API instances behind nginx; health and readiness | EV-12: an API instance killed, 20 of 20 requests served by the other, a replayed action applied once; the worker killed, actions queued, readiness `degraded`, `worker_stalled` firing, each applied once when it returned | measured | 22:46, 4 Dec, `b5bd88f` + uncommitted stack files |
 
 ## Entries
 
@@ -237,3 +239,69 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - The live Gemini call was not exercised here (no key on this laptop). Shimul reports flash-lite at about 7 s and the labelled fallback on 429 and timeout; that is not yet an entry of ours.
   - The 36 skips are Part II and agent features not built yet, plus checks that do not apply to a case.
 
+### EV-12 · R17: an API instance or the worker killed behind nginx; actions applied once
+*Recorded by Nabin (T2-N1, T4-N1).*
+- **Requirement:** R17, 14A, R5 (idempotency across processes). Also the platform's `worker_stalled` alert (R13 alert 2).
+- **Label:** measured. The remediation it applies is simulated (the simulated cluster).
+- **Environment:**
+  - Apple M1 Mac, 8 GB RAM, macOS 15.5; Docker Desktop, Engine 29.6.1, VM memory 3.8 GiB.
+  - `stack/compose.platform.yml`: `api-1` (:8001) and `api-2` (:8002) from one `python:3.11-slim` image; the worker (`python -m worker.run`) in its own container; nginx 1.27.2-alpine on :8080 with `stack/lb/nginx.platform.conf`; one SQLite file in WAL mode on the named volume `platform-data`.
+  - The stack files were not committed yet (branch `dev-ops`).
+  - Runs 4 and 5: `main` at `b5bd88f`, with backend PR #58 (separate worker, lease takeover, readiness) and frontend PR #55. `DISPATCH_INLINE=0`, so only the worker applies actions.
+  - Earlier runs 1–3: `8f6df5d`, then the `backend` branch at `80c21af`, before the worker existed; there each API instance dispatched in process.
+  - UI built with `VITE_API_BASE=/api` and served by nginx on the same origin. No LLM key, so the reasoning adapter was the rules fallback.
+- **Steps:**
+  - API instance: `bash scripts/kill_one_api.sh --restore` (STACK_RUNBOOK §3), after injecting scenario A through :8080 and approving its held `roll_back` (ACT-1) as `sre-oncall`.
+  - Worker: STACK_RUNBOOK §3, "Killing the worker".
+- **Expected:**
+  - after an API instance is killed, no request through :8080 fails;
+  - the same action sent again with the same idempotency key returns 200 with the original result and applies nothing;
+  - with the worker down, actions wait in the outbox, readiness says so, and the API keeps serving. When the worker returns, each queued action is applied once.
+- **Observed:**
+  - **Run 4, API instance killed, separate worker (22:43:39–22:44:09 BST, `b5bd88f`):**
+    - before the kill, `/api/healthz` through :8080 alternated `api-1`, `api-2`, and `/api/readyz` was `ready`, with the worker `ok`;
+    - the action was submitted through :8080 with key `r17-20261204164339`: **202**, accepted by `api-2`, applied by `worker@worker-1` (`maxConnections` 20 → 200, simulated);
+    - `api-1` was killed with SIGKILL at 22:43:41. Probes of `GET /api/incidents`: **20 ok, 0 failed**. Probe 1 took 1.019 s (nginx's connect timeout on `api-1`, then `api-2`); the rest took 3–18 ms;
+    - the same request at 22:43:54: **200** `{"replayed": true, "original": …}`. History: `action_requested`=1, **`action_executed`=1** (by the worker), **`action_replayed`=1**;
+    - after the restore and nginx's 10 s `fail_timeout`, both instances served again.
+  - **Run 5, worker killed (22:45:33–22:46:00 BST, `b5bd88f`):**
+    - scenario C's `roll_back` approved; the worker killed with SIGKILL at 22:45:33;
+    - the action was submitted at 22:45:34: **202**. 20 s later it was still queued (`pending`=1, oldest 20.1 s), nothing executed;
+    - `/api/readyz`: `{"status": "degraded", "checks": {"worker": "stale", …}}`. `/api/platform/status` alerts: `worker_stalled`. The UI and `GET /api/incidents` still answered 200;
+    - the same key sent while queued: **200** `replayed`, with no second queue entry;
+    - the worker was started at 22:45:54. It applied the action at 22:45:55, once (`token_bucket.tokens_per_fill` 70 → 150, simulated). The queue went to 0 pending, the alert cleared, and readiness was `ready`, with the worker `ok`.
+  - **Runs 2 and 3 (21:14–21:16 BST, `80c21af`, in-process dispatch):** the same replay result, also when the instance that had run the action was the one killed. The other instance answered `replayed`, with one effect.
+  - **Run 1 (20:19 BST, `8f6df5d`, no action endpoint yet):** 20 ok, 0 failed.
+  - Full script output: `docs/team/STACK_RUNBOOK.md` §3.
+- **Found and fixed during the runs:**
+  - Started together on an empty volume, `api-2` failed with `sqlite3.OperationalError: database is locked` on `PRAGMA journal_mode=WAL`. The compose file now starts `api-2` and the worker once `api-1` is healthy. The backend should also retry that pragma (reported to Shimul; still there in `b5bd88f`).
+  - Docker 29 maps `host.docker.internal` to an IPv4 address and an unreachable IPv6 address, which gave nginx four upstreams instead of two. nginx now reaches the instances by service name (`api-1:8001`, `api-2:8002`).
+  - The backend now sets its own `X-Served-By` (the instance name). nginx's header with the tried addresses was renamed `X-Upstream`, so the two no longer clash.
+- **Not shown:**
+  - A worker killed between claiming a queued action and applying it, so that the 30 s lease is taken over. Too fast to hit by hand; Shimul's unit test `test_a_dead_workers_claim_is_taken_over_after_the_lease` (`backend/tests/unit/test_worker.py`) covers it.
+  - A store that cannot be written, so execution should be refused (fail-closed).
+  - The UI was not watched in a browser during the kills. The probes call the endpoint the UI polls, through the same origin.
+- **Limitations:** passive health checks only, so the first request after an instance is killed waits up to 1 s. One host, SQLite single writer. The remediation is simulated.
+
+### EV-13 · R7: telemetry stack ingest, counter backfill and two pipeline faults
+*Recorded by Nabin (T3-N1, T4-N1).*
+- **Requirement:** R7 (test basis), R8 backfill.
+- **Label:** measured for the stack. The platform's reaction is **not tested**: the live Prometheus, Loki and Tempo adapters are not built yet (T4-S1), so the platform did not read this stack.
+- **Environment:** as EV-12. The organisers' `stack/docker-compose.yml`: otelcol-contrib 0.111.0, Prometheus 2.54.1, Loki 3.2.0, Tempo 2.6.0, Grafana 11.2.2. All containers together, platform included, used under 400 MB of memory.
+- **Steps:** STACK_RUNBOOK §4 and §5.
+- **Observed (4 Dec):**
+  - **Replay of scenario I (20:20:55 BST):** `tools/replay_otlp.py I --shift-to-now`; the Collector answered 200 for traces and logs.
+    - The fixture holds 44 spans in 12 traces, 4 of them with an error span. Tempo kept 5 traces: all 4 error traces, plus one other trace kept by the 10 % sample (`tail_sampling`: keep-errors and sample-rest 10 %).
+    - The broken-propagation trace `1bacb788…` arrived: its `ledger-service` CLIENT span has no parent.
+    - Loki: 4 of 4 log lines under `{service_name="payments-api"}` ("reset reason: overflow").
+    - Grafana's provisioned data sources returned the same 4 error traces and 4 log lines. Loki and Prometheus pass Grafana's health check; Tempo's health check answers "not implemented" in Grafana 11.2.
+    - Prometheus: target `otel-collector` up.
+  - **72 h counter backfill:** `counters_to_openmetrics.py I` produced 86,364 lines, and `promtool tsdb create-blocks-from openmetrics` turned them into 2-hour blocks. On a second Prometheus (:9091), at 2026-12-03 02:04 BST:
+    - `sum(increase(istio_requests_total{response_flags="UO"}[30m]))` = 9,200;
+    - `resets(istio_requests_total{pod!=""}[72h]) > 0` returned one series, pod `payments-api-7d9f8c6b5-x4k2p`.
+  - **Fault: split tail sampler (20:22 BST):** second Collector from `stack/faults/docker-compose.faults.yml`, then `replay_otlp.py --variant http2 --shift-to-now --split`. All 4 error traces of the variant arrived **incomplete**: 2 of 3 spans each. Without `--split`, scenario I's error traces arrived complete (3 of 3).
+  - **Fault: Collector outage, 90 s (20:23:31–20:25:02 BST):** `stack/faults/collector_outage.sh 90`.
+    - During it, `replay_otlp.py` failed with `Connection refused`, and Prometheus marked `otel-collector` down (2 zero samples of `up`).
+    - At 20:25:07 a replay was accepted again (200), and the target was back up.
+    - Tempo's `/ready` answered 503 once during the outage and 200 afterwards; the cause was not investigated.
+- **Not shown:** the platform's degraded mode, catching up without double-counting, and detecting partial traces. These need the live adapters (T4-S1). Dropped exemplars were not checked.
