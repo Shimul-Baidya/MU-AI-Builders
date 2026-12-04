@@ -120,3 +120,7 @@
 
 ## My 20-second answer for the judges
 "I own the deployment and the architecture record. R17 runs the API as two instances behind nginx with a separate worker, all sharing one SQLite file in WAL mode, so idempotency keys and the outbox are visible to both. Kill instance 1 and nginx sends the request to instance 2 instead; a replayed action is still applied once. The five ADRs explain the big choices. The two the statement asks for are: we remediate through a field-level Git PR so we never fight Argo CD's self-heal, and every guardrail is code outside the model, so a faulty or injected model output can't act."
+
+## 5 Dec 02:30–02:55 · checkpoint 3 devops work
+- Preflight, secret scan, stack smoke test, worker chaos test, CI workflow, agent guardrail hook, four skills, container limits, ADR-006. Plan and results: `docs/team/CP3_NABIN.md`; evidence EV-16.
+- Not done: platform reaction to R7 faults (T4-S1); CI not yet run on GitHub.

@@ -172,6 +172,18 @@ INCIDENT_ID=<INC-ID> PLAN_ID=PLAN-1 ACTION_ID=ACT-1 bash scripts/kill_one_api.sh
 ```
 A scenario can be injected only once per data file (the replay is deduplicated). For a second run, use another scenario, or reset the database with `docker compose -f stack/compose.platform.yml down -v`.
 
+## 3b. Smoke test, worker chaos test and gates
+
+With the platform stack running:
+
+```bash
+python3 scripts/smoke_stack.py        # serves A–H and refuses unsafe commands; ends "smoke test: 0 failed"
+python3 scripts/chaos_worker.py       # kills the worker, queues an approved action, expects it applied once
+bash scripts/preflight.sh             # every quality gate; --quick skips the new seed and UI build
+```
+
+Both tests add incidents to the running database, so run them before resetting for a demo. Results: `docs/EVIDENCE.md` EV-16. CI runs the same scripts (`.github/workflows/ci.yml`).
+
 ## 4. Telemetry stack and scenario I replay (R7, T3-N1)
 
 ```bash

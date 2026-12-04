@@ -49,6 +49,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-12 | R17, R5 | An API instance or the worker killed: no failed request through :8080; queued actions wait and run once; a replayed action is applied once | measured (remediation simulated) | 23:25, 4 Dec, `0cc026b` |
 | EV-13 | R7, R8 (test basis) | The organisers' telemetry stack ingests scenario I; counters backfill; the split-sampler and Collector-outage faults reproduce. The platform does not read the stack yet | measured (stack only) | 20:20–20:25, 4 Dec, same |
 | EV-14 | R1–R6, R12 | The checkpoint 2 demo order works end to end in the browser with live Gemini | simulated | 23:26, 4 Dec, `bdbbdf2` |
+| EV-16 | R17, §14 CI, ADR-006 | One command runs every gate; a smoke test shows the stack serving A–H and refusing unsafe commands; an automated worker kill applies the queued action once | measured (remediation simulated); CI on GitHub not run | 02:52, 5 Dec, `772a688` + uncommitted devops files |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
@@ -328,3 +329,17 @@ Each entry states: **requirement · label · environment · workload · steps ·
 - **Defects:** #62 (D shows no AI note), #54 (G: no approval, although the toast asks for one).
 - **Limitations:** one pass on one laptop; free-tier Gemini returned HTTP 503 and timeouts earlier the same evening, which the platform answers with the labelled rules fallback.
 
+### EV-16 · Quality gates, stack smoke test and worker chaos test
+- **Requirement:** R17, 14A; Section 14 (optional CI job); ADR-006.
+- **Label:** measured on one laptop; remediation simulated.
+- **Environment:** Apple M1, 8 GB, macOS 15.5, Docker 29.6.1. Working tree on `772a688` plus the checkpoint 3 devops files, not yet committed at the time of the run.
+- **Steps:** `bash scripts/preflight.sh`; `python3 scripts/smoke_stack.py`; `bash scripts/kill_one_api.sh --instance 1 --restore`; `python3 scripts/chaos_worker.py`.
+- **Observed (02:48–02:52, 5 Dec):**
+  - Preflight, `REQUIRE_ALL=1`: 11 gates, 0 failed, 0 skipped. Backend 361 passed, 36 skipped, 1 expected failure; seed 7: 296 passed, 36 skipped, 1 expected failure; 41 devops and guardrail tests passed.
+  - Smoke, from a cold start: both instances answered; A–H replayed without duplicates; on a fresh incident a held action without approval → 409 `RECENT_HUMAN_CHANGE`, approval of different arguments → 409 `APPROVAL_REQUIRED`, nothing executed, closure → 409 `VERIFICATION_REQUIRED`.
+  - API kill on the hardened containers (02:49:51): 20 of 20 requests via :8080 succeeded; both instances answered after restore.
+  - Worker kill: approval and action accepted (202), readiness `degraded`, nothing applied; after restart applied once; same key again → 200; history executed=1, replayed=1.
+  - R7 faults re-run (02:44–02:46): split replay sent 200 to each Collector; during the 90 s outage the replay was refused (connection refused); accepted after restart.
+  - `actionlint` 1.7.7 reports no problems in the CI workflow. A clean Python 3.11 environment from `backend/requirements.txt` passes the gates.
+- **Defects found and fixed:** the guardrail did not block dropping the append-only trigger (caught by its test); the smoke test could start before `api-2` was up.
+- **Limitations:** the CI workflow has not run on GitHub. The agent guardrail matches command text only and can also block harmless text. The platform still does not read the telemetry stack.
