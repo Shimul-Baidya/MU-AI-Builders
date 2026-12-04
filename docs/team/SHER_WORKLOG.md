@@ -170,3 +170,11 @@
 - Shimul: `test_chain` and `test_agentic` pass against their code, 333 passed, #51 still xfail; label verification as simulated.
 - Checked at 20:35: `origin/backend` is still `3d61e71`, so I could not reproduce it. EVIDENCE.md now states the labelling rule for verification; R5/R6 stay "not tested" until I run a pushed commit.
 
+### 20:37–20:55 · Shimul's CP2 backend verified (EV-10)
+- Shimul pushed T2-S2 and T2-S3 at 20:36 (`005311c`, `cae535a`); Ziad aligned the UI (`c129da1`).
+- Reproduced Shimul's result: 333 passed, 36 skipped, 1 expected failure (#51); chain and agentic checks pass in strict mode; seed 7 PASS.
+- Drove the chain through the API (A, B, F, G, H, kill switch, restart) and clicked it through in the UI on A and G.
+- Filed #53 (Ziad: wrong step named after closing) and #54 (Shimul: Git revert with no recorded approval).
+- EVIDENCE EV-10 labelled **simulated**; R4, R5, R6, R12 updated. TEST_LOG session 2. README status updated.
+- Not yet on `main`: `backend` and `frontend` merge cleanly in a trial merge; PRs not opened.
+

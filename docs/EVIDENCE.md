@@ -44,18 +44,19 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-07 | R1, persistence | Incidents, budget and recomputed numbers survive a backend restart; a replay of the same data creates no duplicate | implemented | 19:47, 4 Dec, `d038d3f` |
 | EV-08 | §19 hexagonal boundary | The architecture test fails when the core imports a framework | implemented | 19:48, 4 Dec, `d038d3f` |
 | EV-09 | §15 deliverable 12 (README) | The README's quick start brings the app up from a fresh clone | measured (Windows only; the teammate test on another laptop is at 06:30) | 20:20, 4 Dec, `9e5f3ab` |
+| EV-10 | R4–R6, R12 | The decision chain (approve, execute, replay, verify, close) works through the API and the UI, against a simulated cluster | simulated | 20:50, 4 Dec, `cae535a` (`backend`) + `c129da1` (`frontend`) |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
-| R4 | Recovery ladder with safety classification | EV-03, partly: F held, G refused, H escalated | simulated | 15:41, 4 Dec, `c7d3c6b` |
-| R5 | Idempotent, reversible, audited execution | EV-07 covers replay deduplication only; action execution and its idempotency key have no endpoint yet | not tested | |
-| R6 | Full chain under injected failure; close only when verified | Will be labelled simulated once reproduced from a pushed commit | not tested | |
+| R4 | Recovery ladder with safety classification | EV-03, EV-10: F held, G refused (Git path offered), H escalated | simulated | 20:50, 4 Dec, `cae535a` |
+| R5 | Idempotent, reversible, audited execution | EV-10: same key twice and at once gives one effect and two records, also after a restart. Undo not exercised | simulated | 20:50, 4 Dec, `cae535a` |
+| R6 | Full chain under injected failure; close only when verified | EV-10: approve, execute, verify, close on A and G; closing before verification refused. Gap: #54 | simulated | 20:50, 4 Dec, `cae535a` |
 | R7 | OpenTelemetry Collector ingest | | not tested | |
 | R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | | not tested | |
 | R9 | Evidence by query; joins; query budget | | not tested | |
 | R10 | Flags × reporter classification; four change sources; ranking | | not tested | |
-| R11 | Remediation through Git as a Saga | | not tested | |
-| R12 | Cause removed vs symptom resolved | | not tested | |
+| R11 | Remediation through Git as a Saga | EV-10: simulated saga steps on G only. No real Git or compensations; no recorded approval (#54) | not tested | 20:50, 4 Dec, `cae535a` |
+| R12 | Cause removed vs symptom resolved | EV-10: recorded separately (A resolved; B cause removed, symptom persists). Scenario M not built | simulated | 20:50, 4 Dec, `cae535a` |
 | R13 | Self-telemetry, own SLO, dead-man's switch, alerts | | not tested | |
 | R14 | Calibration, post-incident review, corrections reuse | | not tested | |
 | R15 | Bounded agent loop, human in the loop | | not tested | |
@@ -180,4 +181,38 @@ Each entry states: **requirement · label · environment · workload · steps ·
 - **Steps:** exactly the README's Windows commands: create `backend/.venv`, install `requirements.txt`, start uvicorn, `GET /api/healthz`, seed A and B with the PowerShell loop; then `npm install` and `npm run build` in `frontend/`.
 - **Observed (20:15–20:20, 4 Dec):** dependencies installed in 62 s; `healthz` answered `{"status":"ok"}`; A and B created incidents (`deduplicated: false`); `npm install` 20 s; build succeeded.
 - **Limitations:** same laptop with warm caches, so not a cold install; macOS/Linux commands not run here. The plan's 06:30 test on Nabin's laptop covers that.
+
+### EV-10 · Decision chain: approve, execute, replay, verify, close
+- **Requirement:** R4, R5, R6, R12 (R11 only partly).
+- **Label:** simulated. There is no real cluster or Git: `adapters/remediation/simulated_cluster.py` holds the live configuration, and verification computes the post-fix indicator from the same observations (`core/verify.py` marks it `simulated: true`).
+- **Environment:** Windows 11, Python 3.11.9, pytest 9.2.0. Backend `cae535a` (`backend`) on :8011 with its own SQLite file and a copy of `config/`; UI `c129da1` (`frontend`) on :5193, driven in Microsoft Edge (headless) with Playwright.
+- **Workload:** Part I fixtures A, B, F, G, H in the `part1` reading (A corrected for the kill switch), seed 20261203; the test suite also on seed 7.
+- **Automated (20:39–20:41):**
+  - `pytest -q`: **333 passed, 36 skipped, 1 expected failure** (#51); `ruff` clean. Shimul reported the same numbers; reproduced here.
+  - `STRICT_ACCEPTANCE=1 pytest tests/acceptance/test_chain.py tests/acceptance/test_agentic.py`: 17 passed, 1 expected failure, nothing skipped.
+  - `scripts/new_seed_check.sh 7`: 296 passed, 36 skipped, 1 expected failure: PASS.
+- **Observed through the API (20:43):**
+
+  | Step | Result |
+  |---|---|
+  | A: close before verifying | 409 `VERIFICATION_REQUIRED` |
+  | A: execute without approval | 409 `RECENT_HUMAN_CHANGE`, naming farhana.akter, 4 min |
+  | A: approve as `eng-manager` | 409 `APPROVAL_REQUIRED` |
+  | A: approve (`sre-oncall`), execute | 202; `action_executed` once |
+  | A: same idempotency key again | 200 `replayed`; `action_replayed`, no second effect |
+  | A: verify, close | cause removed ✓, symptom resolved ✓ (SLI 100 %, "4,260 failures explained by the cause are gone"); RESOLVED; budget consumed stays 1.64 % |
+  | A: same key after closing, and after a backend restart | still the original outcome |
+  | G: approve or execute the refused `roll_back` | 409 `SELF_HEAL_CONFLICT` |
+  | G: resume, then the Git revert | five saga steps; verified; RESOLVED |
+  | B: abort the canary, verify | cause removed ✓, symptom **persists** (181 stable failures, 0.7 % above the 0.1 % allowed) → back to PLANNING; closure refused |
+  | F: execute without approval | 409 `RECENT_HUMAN_CHANGE`, tanvir.ahmed, 22 min |
+  | Kill switch on | execute → 409 `KILL_SWITCH_ON` |
+  | Restart after closing A and G | status, budget and history count unchanged |
+
+- **Observed in the UI (20:45–20:49):** A: refusal toast naming the human and age; approval dialog with exact args and hash; execute; "Re-submit (same key)" shows "no side effect"; verification; close dialog showing cause removed and symptom resolved; RESOLVED. G: refusal toast on `roll_back`; resume; Git revert; verify; close.
+- **Defects found:** #53 (UI: after closing A the panel says `open_revert_pr` ran and still offers Approve/Execute), #54 (the Git revert runs with no recorded approval), #51 (L2 actions run without approval).
+- **Limitations:**
+  - Recovery is computed, not measured: the failures the chosen cause explains are removed from the same observations.
+  - R5 undo and R11 compensations are not exercised; no real Git or GitOps controller.
+  - Scenario M and the 72 h advanced fixtures are not covered.
 

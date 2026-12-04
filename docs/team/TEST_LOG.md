@@ -21,6 +21,7 @@ Marks: ✓ as expected · ✗ wrong or missing (Issue filed) · ~ differs from t
 | # | Date / time (BST) | Commit | Backend | Reading(s) | Seed | Tester | Notes |
 |---|---|---|---|---|---|---|---|
 | 1 | 4 Dec 19:40–19:50 | `d038d3f` (main) | api: a separate instance on :8011 with its own DB and config copy; UI on :5183 | part1, corrected | 20261203 | Sher | A–H replayed in both readings (16 incidents). Values read from the incident view the UI renders. Incident pages for A, A-corrected, B, C, D, D-corrected, E, F, G, H checked as UI screenshots (headless Edge). Evidence drawers not clicked open. Additional checks through the API. 6 bugs filed: #45–#50. |
+| 2 | 4 Dec 20:38–20:50 | backend `cae535a`, frontend `c129da1` (not yet on main) | api: separate instance on :8011, UI on :5193, Edge driven by Playwright | part1 | 20261203 | Sher | CP2 chain: API on A, B, F, G, H and the kill switch; UI click-through on A and G. 333 passed, 36 skipped, 1 expected failure. Bugs #53, #54. Details: EVIDENCE EV-10. |
 
 ## A · Connection pool collapsed
 
@@ -133,6 +134,26 @@ Marks: ✓ as expected · ✗ wrong or missing (Issue filed) · ~ differs from t
 | Unknown IDs | 404 `UNKNOWN_REFERENCE`, never mapped to a near match | unknown incident and unknown scenario → 404 `UNKNOWN_REFERENCE`; bad reading → 422 `VALIDATION_ERROR` | ✓ | |
 | Same data replayed | no duplicate incident, the replay recorded | same incident returned (`deduplicated: true`), `replay_suppressed` event | ✓ | |
 | Config save (Windows) | saving the objective always works | intermittent `PermissionError` on save; a temp file left behind; UI may fall back to mocks | ✗ | #48 |
+
+## Decision chain (CP2 playbook), session 2
+
+| Check | Expected | Observed | ✓/✗ | Issue |
+|---|---|---|---|---|
+| A: execute before approval | refused, names the human and age | toast `RECENT_HUMAN_CHANGE`: farhana.akter, 4 min | ✓ | |
+| A: approve as SRE, execute | one effect | approval dialog shows args and hash; executed once | ✓ | |
+| A: submit the same key again | "replayed, no effect" | toast "original outcome returned · no side effect" | ✓ | |
+| A: close before verification | 409 `VERIFICATION_REQUIRED` | 409 (API) | ✓ | |
+| A: verify and close | cause removed and symptom resolved shown separately; budget 1.64 % | both yes; close dialog shows 4,260 of 259,200 (1.64 %) | ✓ | |
+| A: after closing | the panel names the executed step; no further actions | "open_revert_pr executed and verified" although `roll_back` ran; Approve/Execute still offered | ✗ | #53 |
+| F: execute without approval | refused: EMERGENCY / recent human | 409 `RECENT_HUMAN_CHANGE`, tanvir.ahmed, 22 min | ✓ | |
+| G: out-of-band rollback | REFUSED, escalated | `SELF_HEAL_CONFLICT` toast; ESCALATED | ✓ | |
+| G: Git path | revert PR needs human approval, then sync and verify | resume, execute, 5 saga steps, verify, close; **no approval recorded** | ✗ | #54 |
+| H: no loop | escalated, close refused without verification | ESCALATED; 409 `VERIFICATION_REQUIRED` | ✓ | |
+| B: abort canary | cause removed; symptom may persist | cause removed ✓, symptom persists (0.7 %) → PLANNING | ✓ | |
+| Kill switch | nothing executes | 409 `KILL_SWITCH_ON` | ✓ | |
+| Restart after closing | state, budget, history unchanged | unchanged; replayed key still returns the original | ✓ | |
+| Agent: LLM key removed → rules fallback | labelled fallback, manual review | LLM adapter not built | — | T2-S4 |
+| Autonomy L2 → L3 | held at L2, runs at L3 | at L2 it is ready without approval | ✗ | #51 |
 
 ## Part II (from T3-SH1)
 

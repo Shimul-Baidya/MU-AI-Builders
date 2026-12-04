@@ -9,7 +9,7 @@ At 02:05 payments fail at 14.2 % while every pod is green. The platform answers 
 
 **The Sardar runs the work; the Owner makes the big decisions.** Rules decide, the AI explains, a human approves.
 
-> **Status (4 Dec, 20:10 BST).** Scenarios A–H run end to end up to the decision: indicator, burn ladder, severity, attribution, plan and safety chain, all through the API and the UI. Approve → execute → verify → close (R5, R6), the Gemini adapter and Part II (I–R) are in progress. See [Known limitations](#known-limitations). This README is updated at each checkpoint.
+> **Status (4 Dec, 20:50 BST).** Scenarios A–H run end to end through the API and the UI. The decision chain (approve → execute → replay → verify → close) works against a **simulated** cluster on the `backend` branch (`cae535a`) and is merging into `main` for checkpoint 2. The Gemini adapter and Part II (I–R) are in progress. See [Known limitations](#known-limitations). This README is updated at each checkpoint.
 
 ## Contents
 - [Quick start](#quick-start)
@@ -153,7 +153,7 @@ From `backend/`, with the virtual environment above:
 | `../scripts/new_seed_check.sh 7` | Regenerates the fixtures with seed 7 and runs the acceptance suite on them. It uses `backend/.venv`'s Python and warns if the chosen Python cannot import FastAPI (the API checks would only skip). On Windows run it from Git Bash |
 | `STRICT_ACCEPTANCE=1 pytest tests/acceptance -q` | A check for a feature not built yet fails instead of skipping |
 
-Results on `main` (4 Dec): **307 passed, 0 failed**; Part I acceptance **164 passed** (5 don't apply), on the default seed and on seed 7. On Windows, if pytest reports `PermissionError … pytest-of-<user>`, add `--basetemp=<any writable folder>`.
+Results on `backend` @ `cae535a` (4 Dec 20:40): **333 passed, 36 skipped, 1 expected failure** (#51); seed 7: 296 passed, 36 skipped, 1 expected failure. Part I acceptance 164 passed (5 don't apply). On Windows, if pytest reports `PermissionError … pytest-of-<user>`, add `--basetemp=<any writable folder>`.
 
 The organisers' own checks (standard library only, from the repo root): `python tools/check_fixtures.py` and `python tests/check_cases.py`.
 
@@ -206,11 +206,11 @@ Kolapata Pay and every person, service and record in the fixtures are fictional.
 ## Known limitations
 
 As of 4 Dec, 20:10 BST. Each item is tracked as a task or an Issue.
-- **Decision chain (R5, R6):** approve, execute, verify and close are built in the UI but their backend endpoints are not merged yet, so the buttons are not usable on the live API (T2-S2, T2-S3). Automated checks for them are ready: `backend/tests/acceptance/test_chain.py`.
+- **Decision chain (R5, R6, R12):** works with a simulated cluster; recovery is computed from the same observations, not measured (EVIDENCE EV-10). Open issues: the Git revert PR runs without a recorded approval (#54); after closing, the UI names the wrong plan step (#53).
 - **AI:** only the rules adapter runs; the Gemini adapter and breaker are in progress (T2-S4). The backend does not read `.env` by itself yet; export the variables or wait for that adapter.
 - **Part II (I–R):** the advanced fixtures are not read yet; replaying I–Q creates an empty incident (#49). The agent loop, guardrails, Git Saga and 72-hour evaluator are in progress (T3).
 - **Two API instances behind nginx (R17)** and the live telemetry adapters are drafted, not running.
-- Open bugs from the UI test session: #45–#50 (see [docs/team/TEST_LOG.md](docs/team/TEST_LOG.md)).
+- Open bugs from the test sessions: #45–#51, #53, #54 (see [docs/team/TEST_LOG.md](docs/team/TEST_LOG.md)).
 - Saving the configuration can fail intermittently on Windows (#48); save again if the change does not appear.
 
 ## Team
