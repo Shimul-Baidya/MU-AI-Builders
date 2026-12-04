@@ -1,6 +1,6 @@
-import { Check, Pencil, Play, RotateCw, X } from 'lucide-react'
+import { Check, Pencil, Play, RotateCw, Undo2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useApproval, useExecuteAction } from '@/api/hooks'
+import { useApproval, useExecuteAction, useResume } from '@/api/hooks'
 import type { ActionResult, Incident, PlanAction } from '@/api/types'
 import { GuardChain } from '@/components/ops/GuardChain'
 import { StatusChip, type Tone } from '@/components/ops/StatusChip'
@@ -54,8 +54,9 @@ export function ActionControls({ inc, action, primary }: Props) {
   const { role, actor, apiRole } = useOps()
   const approval = useApproval(inc.id)
   const exec = useExecuteAction(inc.id)
+  const resume = useResume(inc.id)
   const hash = useArgsHash(action)
-  const [dialog, setDialog] = useState<'approve' | 'reject' | 'edit' | null>(null)
+  const [dialog, setDialog] = useState<'approve' | 'reject' | 'edit' | 'resume' | null>(null)
   const [result, setResult] = useState<ActionResult | null>(null)
 
   const approveGate = canApprove(role)
@@ -63,6 +64,8 @@ export function ActionControls({ inc, action, primary }: Props) {
   const refused = isRefused(action)
   const decidable = (action.state === 'HELD' || action.state === 'PROPOSED') && !refused
   const handedOver = isEscalation(action) && inc.status === 'ESCALATED'
+  // An escalated incident must be resumed (ESCALATED → PLANNING) before a human tries an allowed alternative.
+  const needsResume = inc.status === 'ESCALATED' && !isEscalation(action) && !isRefused(action) && ['HELD', 'PROPOSED', 'READY', 'APPROVED'].includes(action.state)
   const done = action.state === 'EXECUTED' || action.state === 'REJECTED' || handedOver
   const isPrimary = (kind: 'approve' | 'execute') => primary != null && 'actionId' in primary && primary.kind === kind && primary.actionId === action.id
 
@@ -72,11 +75,40 @@ export function ActionControls({ inc, action, primary }: Props) {
       const r = await exec.mutateAsync({ plan_id: inc.plan.id, action_id: action.id, idempotency_key: idempotencyKey(inc, action, hash), actor })
       setResult(r)
       if (r?.replayed) toastInfo('action_replayed · original outcome returned · no side effect', `original: ${r.original?.state ?? r.state} at ${bstTime(r.original?.executed_at ?? r.executed_at)}`)
-      else toastOk(`${action.action} executed`, `POST /incidents/${inc.id}/actions`)
+      else if (r?.state === 'EXECUTED') toastOk(`${action.action} executed`, `POST /incidents/${inc.id}/actions`)
+      else toastOk(`${action.action} accepted`, `the worker applies it${r?.state ? ` · state ${r.state}` : ''} · watch the timeline`)
     } catch (e) {
       toastError(e)
     }
   }
+
+  if (needsResume)
+    return (
+      <div className="space-y-2">
+        <p className="type-sm text-muted">
+          The incident is escalated. Resume it (back to PLANNING) to try <span className="font-mono text-fg">{action.action}</span>; the safety chain runs again on approval and execute.
+        </p>
+        <Button size="sm" variant="primary" disabled={!approveGate.allowed} disabledReason={approveGate.reason} onClick={() => setDialog('resume')}>
+          <Undo2 /> Resume to try {action.action}
+        </Button>
+        <ResumeDialog
+          open={dialog === 'resume'}
+          onClose={() => setDialog(null)}
+          incId={inc.id}
+          action={action}
+          loading={resume.isPending}
+          onSubmit={async (rationale) => {
+            try {
+              await resume.mutateAsync({ actor, role: apiRole, rationale })
+              toastOk(`${inc.id} resumed`, `ESCALATED → PLANNING · next: approve ${action.action}`)
+              setDialog(null)
+            } catch (e) {
+              toastError(e)
+            }
+          }}
+        />
+      </div>
+    )
 
   return (
     <div className="space-y-2">
@@ -175,7 +207,7 @@ function ResultLine({ result }: { result: ActionResult }) {
       {result.replayed ? (
         <span className="text-neutral font-semibold">Replayed (no effect)</span>
       ) : (
-        <span className="text-ok font-semibold">Executed</span>
+        <span className="text-ok font-semibold">{r.state === 'EXECUTED' ? 'Executed' : 'Accepted'}</span>
       )}
       <span className="text-muted">
         {' '}
@@ -290,8 +322,49 @@ function RejectDialog({ open, onClose, action, loading, onSubmit }: { open: bool
       }
     >
       <p className="type-sm text-muted">
-        The action stays in history as <span className="font-mono">action_rejected</span>. If no action is left to decide, the incident returns to
+        The action stays in history as <span className="font-mono">approval_rejected</span>. If no action is left to decide, the incident returns to
         NEEDS_REVIEW.
+      </p>
+      <RationaleField value={rationale} onChange={setRationale} />
+    </Dialog>
+  )
+}
+
+function ResumeDialog({
+  open,
+  onClose,
+  incId,
+  action,
+  loading,
+  onSubmit,
+}: {
+  open: boolean
+  onClose: () => void
+  incId: string
+  action: PlanAction
+  loading: boolean
+  onSubmit: (rationale: string) => void
+}) {
+  const [rationale, setRationale] = useState('')
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={`Resume ${incId}`}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={loading} disabled={!rationale.trim()} disabledReason="Rationale is required" onClick={() => onSubmit(rationale.trim())}>
+            Resume
+          </Button>
+        </>
+      }
+    >
+      <p className="type-sm text-muted">
+        <span className="font-mono">POST /incidents/{incId}/resume</span> moves the incident from ESCALATED back to PLANNING so the allowed alternative{' '}
+        <span className="font-mono text-fg">{action.action}</span> can be approved and executed. Nothing runs yet.
       </p>
       <RationaleField value={rationale} onChange={setRationale} />
     </Dialog>

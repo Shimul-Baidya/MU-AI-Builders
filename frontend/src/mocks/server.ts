@@ -149,7 +149,7 @@ function seedHistory(inc: Incident) {
   const t = inc.decision_time
   const chosen = inc.candidates.find((c) => c.verdict === 'chosen')
   append(inc.id, { ts: t, type: 'incident_detected', actor: 'sardar', role: 'agent', reason: inc.title })
-  append(inc.id, { ts: at(t, 1), type: 'severity_assigned', actor: 'sardar', role: 'agent', reason: inc.severity.reason, after: inc.severity.level })
+  append(inc.id, { ts: at(t, 1), type: 'severity_changed', actor: 'sardar', role: 'agent', reason: inc.severity.reason, after: inc.severity.level })
   if (chosen)
     append(inc.id, {
       ts: at(t, 3),
@@ -161,7 +161,7 @@ function seedHistory(inc: Incident) {
     })
   for (const r of inc.ruled_out) append(inc.id, { ts: at(t, 3), type: 'hypothesis_ruled_out', actor: 'sardar', role: 'agent', reason: `${r.what}: ${r.why}` })
   if (inc.plan) {
-    append(inc.id, { ts: at(t, 5), type: 'plan_built', actor: 'sardar', role: 'agent', reason: `${inc.plan.id}: ${inc.plan.actions.map((a) => a.action).join(', ')}` })
+    append(inc.id, { ts: at(t, 5), type: 'plan_proposed', actor: 'sardar', role: 'agent', reason: `${inc.plan.id}: ${inc.plan.actions.map((a) => a.action).join(', ')}` })
     for (const a of inc.plan.actions) {
       const stop = a.safety.find((g) => g.result === 'REFUSE') ?? a.safety.find((g) => g.result === 'HOLD')
       if (a.state === 'REFUSED') append(inc.id, { ts: at(t, 6), type: 'action_refused', actor: stop?.guard, role: 'guard', reason: `${a.action}: ${stop?.reason}` })
@@ -170,7 +170,7 @@ function seedHistory(inc: Incident) {
     }
   }
   for (const s of inc.saga.filter((x) => x.ts)) append(inc.id, { ts: s.ts!, type: `saga_${s.step.replace(/\W+/g, '_')}`, actor: 'sardar', role: 'agent', reason: s.state })
-  if (inc.status === 'ESCALATED') append(inc.id, { ts: at(t, 8), type: 'escalated', actor: 'sardar', role: 'agent', reason: inc.severity.reason })
+  if (inc.status === 'ESCALATED') append(inc.id, { ts: at(t, 8), type: 'incident_escalated', actor: 'sardar', role: 'agent', reason: inc.severity.reason })
   if (inc.status !== 'DETECTED') append(inc.id, { ts: at(t, 8), type: 'status_changed', actor: 'sardar', role: 'agent', before: 'DETECTED', after: inc.status })
 }
 
@@ -385,7 +385,7 @@ function attributionDecision(inc: Incident, body: AttributionDecisionRequest): M
     inc.attribution.human = { decision: 'correct', ...stamp, correction }
     append(inc.id, {
       ts,
-      type: 'attribution_corrected',
+      type: 'correction_recorded',
       actor: body.actor,
       role: body.role,
       reason: body.rationale,
@@ -398,7 +398,7 @@ function attributionDecision(inc: Incident, body: AttributionDecisionRequest): M
     inc.attribution = { ...inc.attribution, state: 'NEEDS_REVIEW', human: { decision: 'decline', ...stamp } }
     const before = inc.severity.level
     inc.severity = { level: 'UNATTRIBUTED', reason: `attribution declined by ${body.actor}` }
-    append(inc.id, { ts, type: 'attribution_declined', actor: body.actor, role: body.role, reason: body.rationale, before, after: 'UNATTRIBUTED' })
+    append(inc.id, { ts, type: 'cause_declined', actor: body.actor, role: body.role, reason: body.rationale, before, after: 'UNATTRIBUTED' })
   } else return err(422, 'VALIDATION_ERROR', `unknown decision ${body.decision}`)
   save()
   return ok(recompute(inc))
@@ -424,20 +424,19 @@ async function approval(inc: Incident, body: ApprovalRequest): Promise<MockResul
     })
   if (!['HELD', 'PROPOSED'].includes(action.state))
     return err(409, 'INVALID_TRANSITION', `${action.action} is ${action.state}; nothing to ${body.decision}`, { action_state: action.state, current_status: inc.status })
-  if (!['AWAITING_APPROVAL', 'PLANNING', 'ESCALATED'].includes(inc.status))
-    return err(409, 'INVALID_TRANSITION', `incident is ${inc.status}; approvals are taken in AWAITING_APPROVAL`, { current_status: inc.status })
+  if (!['AWAITING_APPROVAL', 'PLANNING'].includes(inc.status))
+    return err(409, 'INVALID_TRANSITION', `incident is ${inc.status}; ${inc.status === 'ESCALATED' ? 'resume it (POST /resume) before approving an alternative' : 'approvals are taken in AWAITING_APPROVAL'}`, { current_status: inc.status })
 
   const ts = nowIso()
   if (body.decision === 'approve') {
-    if (inc.status === 'ESCALATED') transition(inc, 'PLANNING', body.actor, `alternative ${action.action} approved`)
     action.state = 'APPROVED'
     action.safety = action.safety.map((g) =>
       g.guard === 'ApprovalGuard' ? { ...g, result: 'PASS', reason: `approved by ${body.actor} (${body.role}) for args ${expected.slice(0, 12)}` } : g,
     )
-    append(inc.id, { ts, type: 'action_approved', actor: body.actor, role: body.role, reason: body.rationale, detail: { action_id: action.id, args_hash: expected } })
+    append(inc.id, { ts, type: 'approval_granted', actor: body.actor, role: body.role, reason: body.rationale, detail: { action_id: action.id, args_hash: expected } })
   } else if (body.decision === 'reject') {
     action.state = 'REJECTED'
-    append(inc.id, { ts, type: 'action_rejected', actor: body.actor, role: body.role, reason: body.rationale, detail: { action_id: action.id } })
+    append(inc.id, { ts, type: 'approval_rejected', actor: body.actor, role: body.role, reason: body.rationale, detail: { action_id: action.id } })
     const pending = inc.plan!.actions.some((x) => ['HELD', 'PROPOSED', 'APPROVED'].includes(x.state))
     if (!pending && inc.status === 'AWAITING_APPROVAL') transition(inc, 'NEEDS_REVIEW', body.actor, 'all actions rejected')
   } else {
@@ -561,7 +560,7 @@ function verify(inc: Incident, body: { actor?: string }): MockResult {
     append(inc.id, { ts: nowIso(), type: 'recovery_verified', actor, reason: `SLI ≥ ${objective} for ${hold} min hold; cause removed`, after: { cause_removed: true, symptom_resolved: true } })
   } else {
     const max = Number((state.config.verification as { max_remediation_attempts?: number } | undefined)?.max_remediation_attempts ?? 1)
-    append(inc.id, { ts: nowIso(), type: 'recovery_failed', actor, after: { cause_removed: true, symptom_resolved: false } })
+    append(inc.id, { ts: nowIso(), type: 'verification_failed', actor, after: { cause_removed: true, symptom_resolved: false } })
     transition(inc, state.attempts[inc.id] > max ? 'ESCALATED' : 'PLANNING', actor, 'symptom persists')
   }
   save()
@@ -590,7 +589,7 @@ function closure(inc: Incident, body: ClosureRequest): MockResult {
   const served = recompute(inc)
   append(inc.id, {
     ts: nowIso(),
-    type: 'incident_closed',
+    type: 'incident_resolved',
     actor: body.actor,
     role: body.role,
     reason: body.rationale,
@@ -602,6 +601,18 @@ function closure(inc: Incident, body: ClosureRequest): MockResult {
 
 // ---- router ---------------------------------------------------------------------------------
 
+
+// ---- resume: ESCALATED -> PLANNING so a human can try an allowed alternative (G) -----------
+function resume(inc: Incident, body: { actor?: string; role?: string; rationale?: string }): MockResult {
+  if (!body?.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'actor and role are required')
+  if (!APPROVER_ROLES.includes(body.role)) return err(403, 'FORBIDDEN_ROLE', `role ${body.role} cannot resume an incident`, { allowed_roles: APPROVER_ROLES })
+  if (inc.status !== 'ESCALATED') return err(409, 'INVALID_TRANSITION', `incident is ${inc.status}; only ESCALATED can be resumed`, { current_status: inc.status })
+  transition(inc, 'PLANNING', body.actor, body.rationale || 'resumed by a human')
+  append(inc.id, { ts: nowIso(), type: 'incident_resumed', actor: body.actor, role: body.role, reason: body.rationale })
+  save()
+  return ok(recompute(inc))
+}
+
 // ---- plan edit (stored as a correction) ------------------------------------------------------
 async function planEdit(inc: Incident, planId: string, body: PlanEditRequest): Promise<MockResult> {
   if (!body?.action_id || !body.args || !body.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'action_id, args, actor and role are required')
@@ -610,7 +621,7 @@ async function planEdit(inc: Incident, planId: string, body: PlanEditRequest): P
   if ('status' in a && 'json' in a) return a
   const action = a as PlanAction
   if (!APPROVER_ROLES.includes(body.role))
-    return err(403, 'FORBIDDEN', `role ${body.role} cannot edit a plan`, { editor_roles: APPROVER_ROLES })
+    return err(403, 'FORBIDDEN_ROLE', `role ${body.role} cannot edit a plan`, { editor_roles: APPROVER_ROLES })
   if (!body.rationale?.trim()) return err(422, 'VALIDATION_ERROR', 'rationale is required')
   if (!['HELD', 'PROPOSED', 'APPROVED', 'READY'].includes(action.state) || action.safety.some((g) => g.result === 'REFUSE'))
     return err(409, 'INVALID_TRANSITION', `${action.action} is ${action.state}; only an undecided action can be edited`, { action_state: action.state })
@@ -634,7 +645,7 @@ async function planEdit(inc: Incident, planId: string, body: PlanEditRequest): P
 // ---- take over -------------------------------------------------------------------------------
 function takeover(inc: Incident, body: TakeoverRequest): MockResult {
   if (!body?.actor || !body.role) return err(422, 'VALIDATION_ERROR', 'actor and role are required')
-  if (body.role === 'eng-manager') return err(403, 'FORBIDDEN', 'eng-manager is read-only', { role: body.role })
+  if (body.role === 'eng-manager') return err(403, 'FORBIDDEN_ROLE', 'eng-manager is read-only', { role: body.role })
   if (!body.rationale?.trim()) return err(422, 'VALIDATION_ERROR', 'rationale is required')
   if (inc.agent.takeover)
     return err(409, 'INVALID_TRANSITION', `already taken over by ${inc.agent.takeover.actor}`, { takeover: inc.agent.takeover })
@@ -777,6 +788,8 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
             return verify(inc, body as { actor?: string })
           case 'closure':
             return closure(inc, body as ClosureRequest)
+          case 'resume':
+            return resume(inc, body as { actor?: string; role?: string; rationale?: string })
         }
       } catch (e) {
         if (e instanceof Refusal) return e.result

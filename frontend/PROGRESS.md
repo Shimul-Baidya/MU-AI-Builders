@@ -63,6 +63,7 @@ Still needed (the UI already sends these bodies; the simulator implements each o
 - Autonomy: `POST /autonomy` only takes the global `level`. After a change, AutonomyGuard should be re-evaluated per action, and at L3 an action whose every guard passes should be executed by the agent (that is the "held at L2 → executed at L3" demo).
 - Role names the UI sends: `sre-oncall`, `platform-engineer`, `service-owner`, `eng-manager`. Requests also carry `x-actor` / `x-role` headers.
 - History events: an `actor_type` (human / agent / system) would be cleaner. For now the UI treats `cha-bagan-ops` as a system actor.
+- Agreed with Shimul (20:30): the UI sends `args_hash` from the view verbatim; execute returns 202, a replay 200 `{replayed: true, original}`; wrong role or changed hash on approval → 409 `APPROVAL_REQUIRED`, other role errors 403 `FORBIDDEN_ROLE`; event names per MASTER_PLAN (`approval_granted`, `incident_resolved`, `verification_failed`, `correction_recorded`); G needs `POST /incidents/{id}/resume` (ESCALATED → PLANNING) before the Git PR action. The UI and the simulator follow this.
 - Note: `PUT /config/slo` rewrites `config/slo.yaml` without its comments. Don't save config from the UI on `main` unless that's intended.
 
 ## Not done yet / known gaps

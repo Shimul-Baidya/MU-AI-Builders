@@ -228,6 +228,7 @@ export const useVerify = (id: string) => useIncidentCommand<{ actor: string }, u
 export const useClose = (id: string) => useIncidentCommand<ClosureRequest, unknown>(id, '/closure')
 export const usePlanEdit = (id: string) =>
   useIncidentCommand<PlanEditRequest & { plan_id: string }, unknown>(id, (b) => `/plans/${encodeURIComponent(b.plan_id)}/edit`)
+export const useResume = (id: string) => useIncidentCommand<{ actor: string; role: string; rationale: string }, unknown>(id, '/resume')
 export const useTakeover = (id: string) => useIncidentCommand<TakeoverRequest, unknown>(id, '/agent/takeover')
 
 /** GET /incidents/{id}/trajectory. A 404 NOT_IMPLEMENTED (endpoint not on the backend yet) is not retried. */
