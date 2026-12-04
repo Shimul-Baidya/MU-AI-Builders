@@ -3,7 +3,7 @@
 Branch: `frontend` (merged into `main` only by PR at checkpoints). Issues: label `ziad`, #1–#10.
 Visual rules: `docs/FRONTEND_DESIGN.md`. API contract: MASTER_PLAN §4.5 / §6.1.
 
-_Last updated: 4 Dec 20:45 BST (CP2 backend `cae535a` tested from the UI)._
+_Last updated: 4 Dec 21:16 BST (CP2 freeze; `main` = PRs #55 + #56)._
 
 ## Run it
 
@@ -22,7 +22,7 @@ npm run dev            # http://localhost:5173
 | Task | Issue | Status |
 |---|---|---|
 | T0-3 Shell, tokens, typed API client | #1 | ✅ Done |
-| T0-6 Gemini key + Ollama backup | #2 | ✅ Gemini verified (`gemini-3.5-flash`, JSON ~5.5 s; fallback `gemini-3.5-flash-lite` ~0.8 s). ⚠️ Ollama backup does **not** run on Ziad's Mac: Ollama 0.40.x needs macOS 14, this Mac is 13.4.1 (model `qwen2.5:7b-instruct` loads, then crashes with Metal `GGML_ASSERT(buf_dst) failed`, also with `num_gpu: 0`). Run the backup on the backend machine (macOS 14+/Linux) instead; the rules fallback still covers an LLM outage |
+| T0-6 Gemini key + Ollama backup | #2 | ✅ Gemini live through the backend adapter: `gemini-3.5-flash-lite` about 7 s; `gemini-3.5-flash` timed out at 30 s on the free tier. Ollama dropped (does not run on macOS 13; team decision PR #52). Each teammate uses their own key, created in a **new** Google Cloud project (the free-tier limit is per project) |
 | T1-Z1 S1 Overview, S2 Observe, S4 Config recompute | #3 | ✅ Verified on the live API (`origin/backend` b0eaed9): A 142× FIRING, B 4,080 removed → 7× no page, objective 99.9 → 99 makes A 14.2× not firing |
 | T1-Z2 S3 Scenario Lab | #4 | ✅ Done |
 | T2-Z1 S2 full chain (approve, execute, verify, close, history) | #5 | ✅ Verified from the UI on the real CP2 backend (`cae535a`, isolated instance): A approve → execute (202) → replay (200, original) → verify → close; F 409 RECENT_HUMAN_CHANGE; G resume → open_revert_pr → Git saga → VERIFYING; H escalated, no fix offered |
@@ -33,6 +33,9 @@ npm run dev            # http://localhost:5173
 | T4-Z2 Demo script | #10 | Draft exists for CP1 |
 
 ## Added for CP2
+
+- **AI note**: adapter badge from `attribution.ai.adapter` (`LLM · gemini-3.5-flash-lite`, `RULES · AI analysis pending`, `RULES FALLBACK · <reason>`), **Ask AI again** (`POST /incidents/{id}/explain`, no body), **Human review requested** with `ai.disagreements`, LLM breaker state (`/platform/status` reasoning.breaker) in the top bar and on Platform.
+- **Resume** for escalated incidents (G: `POST /incidents/{id}/resume`, then open_revert_pr through the Git saga).
 
 - Incident page: 8-stage pipeline stepper (where the chain stopped and why), blast-radius path users → affected services → cause with source counters.
 - Top bar: DEGRADED (from `/readyz`), LLM FALLBACK · RULES (when `/platform/status` reasoning.active ≠ configured), READ-ONLY for Eng manager. Sardar notes say RULES FALLBACK when the model is down.
