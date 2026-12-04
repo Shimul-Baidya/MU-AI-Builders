@@ -46,7 +46,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-09 | §15 deliverable 12 (README) | The README's quick start brings the app up from a fresh clone | measured (Windows only; the teammate test on another laptop is at 06:30) | 20:20, 4 Dec, `9e5f3ab` |
 | EV-10 | R4–R6, R12 | The decision chain (approve, execute, replay, verify, close) works through the API and the UI, against a simulated cluster | simulated | 20:50, 4 Dec, `cae535a` (`backend`) + `c129da1` (`frontend`) |
 | EV-11 | R1–R6, R12 | Everything above still passes on merged `main` after PRs #55 and #56 (chain, UI, Gemini AI step) | simulated | 22:40, 4 Dec, `e90d9c0` |
-| EV-12 | R17, R5 | An API instance or the worker killed: no failed request through :8080; queued actions wait and run once; a replayed action is applied once | measured (remediation simulated) | 22:46, 4 Dec, `b5bd88f` + uncommitted stack files |
+| EV-12 | R17, R5 | An API instance or the worker killed: no failed request through :8080; queued actions wait and run once; a replayed action is applied once | measured (remediation simulated) | 23:25, 4 Dec, `0cc026b` |
 | EV-13 | R7, R8 (test basis) | The organisers' telemetry stack ingests scenario I; counters backfill; the split-sampler and Collector-outage faults reproduce. The platform does not read the stack yet | measured (stack only) | 20:20–20:25, 4 Dec, same |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
@@ -64,7 +64,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | R14 | Calibration, post-incident review, corrections reuse | | not tested | |
 | R15 | Bounded agent loop, human in the loop | Human checkpoints (approve, close, kill switch, autonomy) work (EV-10, EV-11); the agent loop and trajectory are not built in the backend | not tested | 22:40, 4 Dec, `e90d9c0` |
 | R16 | Guardrails (output, tool, policy, budget), injection | An output guardrail and an injection detector exist for the AI step (Shimul's unit tests). Q and R are not run through the API yet | not tested | 22:40, 4 Dec, `e90d9c0` |
-| R17 | Two API instances behind nginx; health and readiness | EV-12: an API instance killed, 20 of 20 requests served by the other, a replayed action applied once; the worker killed, actions queued, readiness `degraded`, `worker_stalled` firing, each applied once when it returned | measured | 22:46, 4 Dec, `b5bd88f` + uncommitted stack files |
+| R17 | Two API instances behind nginx; health and readiness | EV-12: an API instance killed, 20 of 20 requests served by the other, a replayed action applied once; the worker killed, actions queued, readiness `degraded`, `worker_stalled` firing, each applied once when it returned | measured | 23:25, 4 Dec, `0cc026b` |
 
 ## Entries
 
@@ -258,6 +258,10 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - the same action sent again with the same idempotency key returns 200 with the original result and applies nothing;
   - with the worker down, actions wait in the outbox, readiness says so, and the API keeps serving. When the worker returns, each queued action is applied once.
 - **Observed:**
+  - **Run 6, newest code (23:24–23:25 BST, `dev-ops` `0cc026b`, with PR #61):**
+    - `api-1`, `api-2` and the worker started at the same moment (`up --no-deps`) on an empty volume, 3 times: all three stayed running each time, with no `database is locked` in their logs;
+    - `backend/tests/unit/test_store_resilience.py` and `test_worker.py` in the backend image: 7 passed;
+    - kill test with the replay: `api-1` killed at 23:25:02, **20 of 20** probes ok (the first 1.017 s), same key again **200** `replayed`, history `action_executed`=1 (by `worker@worker-1`), `action_replayed`=1.
   - **Run 4, API instance killed, separate worker (22:43:39–22:44:09 BST, `b5bd88f`):**
     - before the kill, `/api/healthz` through :8080 alternated `api-1`, `api-2`, and `/api/readyz` was `ready`, with the worker `ok`;
     - the action was submitted through :8080 with key `r17-20261204164339`: **202**, accepted by `api-2`, applied by `worker@worker-1` (`maxConnections` 20 → 200, simulated);
@@ -274,12 +278,12 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - **Run 1 (20:19 BST, `8f6df5d`, no action endpoint yet):** 20 ok, 0 failed.
   - Full script output: `docs/team/STACK_RUNBOOK.md` §3.
 - **Found and fixed during the runs:**
-  - Started together on an empty volume, `api-2` failed with `sqlite3.OperationalError: database is locked` on `PRAGMA journal_mode=WAL`. The compose file now starts `api-2` and the worker once `api-1` is healthy. The backend should also retry that pragma (reported to Shimul; still there in `b5bd88f`).
+  - Started together on an empty volume, `api-2` failed with `sqlite3.OperationalError: database is locked` on `PRAGMA journal_mode=WAL`. The compose file now starts `api-2` and the worker once `api-1` is healthy. The backend now retries it (PR #61; run 6).
   - Docker 29 maps `host.docker.internal` to an IPv4 address and an unreachable IPv6 address, which gave nginx four upstreams instead of two. nginx now reaches the instances by service name (`api-1:8001`, `api-2:8002`).
   - The backend now sets its own `X-Served-By` (the instance name). nginx's header with the tried addresses was renamed `X-Upstream`, so the two no longer clash.
 - **Not shown:**
   - A worker killed between claiming a queued action and applying it, so that the 30 s lease is taken over. Too fast to hit by hand; Shimul's unit test `test_a_dead_workers_claim_is_taken_over_after_the_lease` (`backend/tests/unit/test_worker.py`) covers it.
-  - A store that cannot be written, so execution should be refused (fail-closed).
+  - A store that cannot be written, on the running stack. The refusal (503 `STORE_UNAVAILABLE`, PR #61) has unit tests, which passed in run 6.
   - The UI was not watched in a browser during the kills. The probes call the endpoint the UI polls, through the same origin.
 - **Limitations:** passive health checks only, so the first request after an instance is killed waits up to 1 s. One host, SQLite single writer. The remediation is simulated.
 

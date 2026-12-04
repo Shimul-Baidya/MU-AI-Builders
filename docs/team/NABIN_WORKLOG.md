@@ -100,6 +100,12 @@
 - **ADR-003:** built vs not built (tool layer, budget/loop and fault adapter not built). **ADR-004:** the "built so far" table is updated. **C4:** the deployment rows are updated.
 - **Still for Shimul:** the WAL-pragma retry, fail-closed refusal, the live adapters (T4-S1) and own telemetry (T4-S2).
 
+### 23:23–23:26 · newest code (PR #61)
+- All three backend processes started together on an empty database 3 times: no `database is locked`.
+- `test_store_resilience.py` and `test_worker.py`: 7 passed in the backend image.
+- Kill test on `0cc026b`: 20/20 ok, replay 200 `replayed`, applied once by the worker (EV-12 run 6).
+- Updated the runbook, EVIDENCE and the compose comment, which still said the retry was missing.
+
 ### Where my files live (CLAUDE.md branch rule, 13:02)
 - `main`: `docs/c4.md`, `docs/adr/**`, `docs/team/STACK_RUNBOOK.md`, this log, the MASTER_PLAN ticks, `.github/scripts/create_task_issues.py`.
 - `dev-ops`: `stack/compose.platform.yml`, `stack/platform/**`, `stack/lb/nginx.platform.conf`, `scripts/kill_one_api.sh`. Merged into `main` by PR with a merge commit before CP2 and before the 05:45 feature freeze.

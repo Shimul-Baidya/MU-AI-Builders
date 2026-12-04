@@ -2,11 +2,10 @@
 
 Owner: Nabin (T2-N1, T3-N1, T4-N1). Exact commands to run the platform behind the load balancer, the telemetry stack and the fault tests, plus what to record for `docs/EVIDENCE.md`. Run every command from the repo root.
 
-**Status (4 Dec, 22:46 BST): sections 2 to 5 were run on Nabin's laptop** (Apple M1, 8 GB RAM, Docker Desktop 29.6.1). The latest runs were on `main` at `b5bd88f`, with the separate worker. The results are in the "Observed" lines below and in `docs/EVIDENCE.md` (EV-12, EV-13). Both stacks together used under 400 MB of memory. The platform files (`stack/compose.platform.yml`, `stack/platform/`, `stack/lb/nginx.platform.conf`, `scripts/kill_one_api.sh`) go on the `dev-ops` branch, then to `main` by PR.
+**Status (4 Dec, 23:25 BST): sections 2 to 5 were run on Nabin's laptop** (Apple M1, 8 GB RAM, Docker Desktop 29.6.1). The latest kill test was on `dev-ops` `0cc026b` (backend with PR #61): 20 of 20 ok, replay applied once. The results are in the "Observed" lines below and in `docs/EVIDENCE.md` (EV-12, EV-13). Both stacks together used under 400 MB of memory. The platform files (`stack/compose.platform.yml`, `stack/platform/`, `stack/lb/nginx.platform.conf`, `scripts/kill_one_api.sh`) are on the `dev-ops` branch, in PR #59.
 - **Still waiting (Shimul):**
   - the live Prometheus, Loki and Tempo adapters (T4-S1). Until then the platform does not read the telemetry stack, so its reaction to the R7 faults cannot be checked;
-  - the platform's own telemetry (T4-S2, section 6). The backend does not send any yet;
-  - a retry on `PRAGMA journal_mode=WAL` (see Troubleshooting). Until then compose starts `api-1` first.
+  - the platform's own telemetry (T4-S2, section 6). The backend does not send any yet.
 
 | Section | Requirement | Files |
 |---|---|---|
@@ -260,7 +259,7 @@ Limitations: passive health checks only (first request after a kill takes up to 
 | Every `/api` call returns 502 | Neither instance is reachable from nginx. Check `docker compose ... ps` and `curl localhost:8001/api/healthz`. On Linux, check that `host.docker.internal` resolves (`extra_hosts` is set). |
 | `database is locked` | Long transactions somewhere. All three processes must use the same volume. Never put the database on a network filesystem. |
 | API container exits at start | Check `docker compose -f stack/compose.platform.yml logs api-1`. The usual cause is a backend import error or a missing `.env` value. |
-| `api-2` exits with `database is locked` at `PRAGMA journal_mode=WAL` | Two instances opened a brand-new database at the same moment. The compose file starts `api-2` and the worker only after `api-1` is healthy. If you start them by hand, start one first. The backend fix is to retry that pragma (Shimul). |
+| `api-2` exits with `database is locked` at `PRAGMA journal_mode=WAL` | Fixed in the backend (PR #61): rebuild the image with `up -d --build`. The compose file still starts `api-1` first, which does no harm. |
 | `lb` exits with `host not found in upstream "api-1:8001"` | nginx looks the names up once, at start, and a stopped container has no name. Start `api-1` and `api-2` first, then `docker compose -f stack/compose.platform.yml up -d lb`. |
 | nginx logs `Network unreachable` for an IPv6 address | You are using `host.docker.internal` (as in the organisers' `nginx.conf`). Docker 29 maps it to an IPv4 and an unreachable IPv6 address. Use `stack/lb/nginx.platform.conf`, which reaches the instances by service name. |
 | `worker` exits with "No module named worker.__main__" | The command must be `python -m worker.run` (the backend has `backend/worker/run.py`, no `__main__`). |

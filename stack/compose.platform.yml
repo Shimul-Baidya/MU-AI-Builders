@@ -66,9 +66,9 @@ services:
   api-2:
     <<: *backend
     command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8002"]
-    # Start after api-1 has created the database and switched it to WAL. Two processes opening a
-    # brand-new SQLite file at the same moment can fail with "database is locked" on
-    # `PRAGMA journal_mode=WAL` (seen 4 Dec 20:17). Only `up` waits; a later `start api-2` does not.
+    # Start after api-1 has created the database. This was a workaround for "database is locked" on
+    # a brand-new file (seen 4 Dec 20:17). The backend now retries (PR #61); the order is kept as an
+    # extra safety. Only `up` waits; a later `start api-2` does not.
     depends_on:
       api-1: { condition: service_healthy }
     environment:

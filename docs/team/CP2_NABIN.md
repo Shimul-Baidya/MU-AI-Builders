@@ -40,7 +40,7 @@ Run on one Apple M1 laptop (8 GB RAM). Remediation is simulated.
 | Split tail sampler fault | All 4 error traces arrived incomplete | 20:22 |
 | Collector down for 90 s | Replay refused during the outage; accepted after restart | 20:23–20:25 |
 
-Platform tests above ran on `main` at `b5bd88f`, before PR #61 (database retry and refusing actions when the database cannot be written) was merged. Full records: `docs/EVIDENCE.md`, EV-12 and EV-13.
+Platform tests above ran on `main` at `b5bd88f`, before PR #61 (database retry and refusing actions when the database cannot be written) was merged. The API kill test was repeated at 23:25 on the code with PR #61: 20 of 20 succeeded and the action was applied once. Full records: `docs/EVIDENCE.md`, EV-12 and EV-13.
 
 ## Problems found and fixed
 
