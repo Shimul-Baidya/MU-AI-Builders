@@ -1,6 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
-import type { Incident, IncidentListItem, ReplayRequest, ReplayResponse, Service, SloConfig } from './types'
+import type {
+  ActionRequest,
+  ActionResult,
+  ApprovalRequest,
+  AttributionDecisionRequest,
+  ClosureRequest,
+  HistoryEvent,
+  Incident,
+  IncidentListItem,
+  ReplayRequest,
+  ReplayResponse,
+  Service,
+  SloConfig,
+} from './types'
 
 export const qk = {
   incidents: ['incidents'] as const,
@@ -8,6 +21,7 @@ export const qk = {
   services: ['services'] as const,
   sloConfig: ['config', 'slo'] as const,
   health: ['healthz'] as const,
+  history: (entityId: string) => ['history', entityId] as const,
 }
 
 /** GET /incidents may return an array or {items: [...]}. Accept both, keep field names. */
@@ -18,10 +32,27 @@ function unwrapList<T>(data: unknown): T[] {
   return []
 }
 
+/**
+ * GET /incidents returns summaries (no indicator). Overview needs SLI, burn and service per incident,
+ * so summaries without an indicator are hydrated from GET /incidents/{id} (first 25).
+ */
 export function useIncidents() {
   return useQuery({
     queryKey: qk.incidents,
-    queryFn: async () => unwrapList<IncidentListItem>(await api.get('/incidents')),
+    queryFn: async () => {
+      const list = unwrapList<IncidentListItem>(await api.get('/incidents'))
+      if (list.every((i) => i.indicator)) return list
+      return Promise.all(
+        list.map((i, n) =>
+          i.indicator || n >= 25
+            ? i
+            : api.get<Incident>(`/incidents/${encodeURIComponent(i.id)}`).then(
+                (full) => ({ ...i, ...full }) as IncidentListItem,
+                () => i,
+              ),
+        ),
+      )
+    },
   })
 }
 
@@ -80,3 +111,65 @@ export function useAutonomy() {
 export function useKillSwitch() {
   return useMutation({ mutationFn: (on: boolean) => api.post('/kill-switch', { on }) })
 }
+
+/** The pipeline's own identities. Events by them are machine events, whatever role they carry. */
+const SYSTEM_ACTORS = new Set(['cha-bagan-ops', 'worker', 'system'])
+const AGENT_ACTORS = new Set(['sardar', 'agent', 'auto-agent'])
+
+/**
+ * Normalise one audit event. The API stores `{seq, stream_id, type, payload, actor, role, ts}`;
+ * the UI reads reason / before / after from the payload when they are not top-level.
+ */
+function toEvent(raw: unknown, i: number): HistoryEvent {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const p = (r.payload && typeof r.payload === 'object' ? r.payload : {}) as Record<string, unknown>
+  const actor = (r.actor as string | undefined) ?? undefined
+  const role = (r.role as string | undefined) ?? undefined
+  const actorType =
+    (r.actor_type as string | undefined) ??
+    (role === 'agent' || (actor && AGENT_ACTORS.has(actor)) ? 'agent' : role === 'guard' || role === 'system' || (actor && SYSTEM_ACTORS.has(actor)) ? 'system' : actor ? 'human' : undefined)
+  const pick = (...keys: string[]) => keys.map((k) => r[k] ?? p[k]).find((v) => v !== undefined && v !== null)
+  const reason = pick('reason', 'message', 'title', 'rationale')
+  return {
+    ...(r as Partial<HistoryEvent>),
+    seq: (r.seq as number | undefined) ?? i + 1,
+    ts: String(r.ts ?? r.at ?? r.timestamp ?? ''),
+    type: String(r.type ?? r.event ?? r.kind ?? 'event'),
+    entity_id: (r.entity_id ?? r.stream_id) as string | undefined,
+    actor,
+    role,
+    actor_type: actorType,
+    reason: reason == null ? undefined : String(reason),
+    before: pick('before', 'from'),
+    after: pick('after', 'to', 'level', 'status'),
+    detail: r.detail ?? (Object.keys(p).length ? p : undefined),
+  }
+}
+
+export function useHistory(entityId: string | undefined, opts?: { refetchInterval?: number }) {
+  return useQuery({
+    queryKey: qk.history(entityId ?? ''),
+    queryFn: async () => unwrapList<unknown>(await api.get(`/history/${encodeURIComponent(entityId!)}`)).map(toEvent),
+    enabled: !!entityId,
+    refetchInterval: opts?.refetchInterval ?? 2000,
+  })
+}
+
+/** Every incident command refreshes the incident, its history and the list. No optimistic UI (FRONTEND_DESIGN §8). */
+function useIncidentCommand<TReq, TRes>(incidentId: string, path: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: TReq) => api.post<TRes>(`/incidents/${encodeURIComponent(incidentId)}${path}`, body),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.incident(incidentId) })
+      qc.invalidateQueries({ queryKey: qk.history(incidentId) })
+      qc.invalidateQueries({ queryKey: qk.incidents, exact: true })
+    },
+  })
+}
+
+export const useAttributionDecision = (id: string) => useIncidentCommand<AttributionDecisionRequest, unknown>(id, '/attribution')
+export const useApproval = (id: string) => useIncidentCommand<ApprovalRequest, unknown>(id, '/approvals')
+export const useExecuteAction = (id: string) => useIncidentCommand<ActionRequest, ActionResult>(id, '/actions')
+export const useVerify = (id: string) => useIncidentCommand<{ actor: string }, unknown>(id, '/verification')
+export const useClose = (id: string) => useIncidentCommand<ClosureRequest, unknown>(id, '/closure')

@@ -55,7 +55,9 @@ export function EvidenceProvider({ evidence, children }: { evidence: Record<stri
                     </pre>
                   </section>
                   <section>
-                    <h3 className="eyebrow">Result</h3>
+                    <h3 className="eyebrow">
+                      Result{item.untrusted && <span className="ml-2 font-mono text-warn normal-case tracking-normal">UNTRUSTED DATA · shown as text, never followed</span>}
+                    </h3>
                     <pre className="mt-1 rounded border border-line bg-bg px-2 py-1.5 font-mono text-[12px] leading-[18px] whitespace-pre-wrap break-all">
                       {typeof item.value === 'string' ? item.value : JSON.stringify(item.value, null, 2)}
                     </pre>

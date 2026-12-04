@@ -1,8 +1,8 @@
 import { CircleHelp } from 'lucide-react'
 import { Link, useParams } from 'react-router'
-import { useIncident, useServices } from '@/api/hooks'
+import { useHistory, useIncident, useServices } from '@/api/hooks'
 import { ApiError } from '@/api/client'
-import type { Incident } from '@/api/types'
+import type { Incident, PlanAction } from '@/api/types'
 import { Page } from '@/components/layout/Page'
 import { AgentNote } from '@/components/ops/AgentNote'
 import { BurnLadderTable } from '@/components/ops/BurnLadderTable'
@@ -15,10 +15,15 @@ import { Panel } from '@/components/ops/Panel'
 import { FieldDiff, ObjectRef, UntrustedText } from '@/components/ops/refs'
 import { EmptyState, ErrorState, Skeleton, SkeletonRows } from '@/components/ops/states'
 import { StatusChip } from '@/components/ops/StatusChip'
-import { LifecycleStatus, ReadingBadge, SevBadge, TierChip } from '@/components/ops/badges'
-import { Button } from '@/components/ui/button'
+import { LifecycleStatus, ReadingBadge, SevBadge } from '@/components/ops/badges'
+import { ActionControls, ActionStateChip } from '@/components/incident/ActionControls'
+import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
+import { PlanPanel } from '@/components/incident/PlanPanel'
+import { CloseIncidentButton, VerificationPanel } from '@/components/incident/Verification'
+import { SagaTimeline } from '@/components/ops/SagaTimeline'
+import { Timeline } from '@/components/ops/Timeline'
 import { bstTime, burn, count, pct, pctValue } from '@/lib/format'
-import { chosenCandidate, nextAction, ownerOf } from '@/lib/incident'
+import { chosenCandidate, nextAction, ownerOf, primaryStep } from '@/lib/incident'
 
 export function IncidentCommanderPage() {
   const { id } = useParams()
@@ -56,6 +61,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
   const chosen = chosenCandidate(inc)
   const owner = ownerOf(chosen?.object, services.data)
   const action = nextAction(inc)
+  const primary = primaryStep(inc)
   const footer = `● live · updated ${bstTime(new Date(updatedAt).toISOString())}`
 
   return (
@@ -76,6 +82,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
           <ReadingBadge reading={inc.reading} />
           <SevBadge severity={inc.severity} />
           <LifecycleStatus status={inc.status} />
+          <CloseIncidentButton inc={inc} primary={primary} />
         </div>
       </div>
       <p className="type-sm text-muted">
@@ -102,7 +109,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
         <div className="col-span-8 space-y-3 min-w-0">
           <RootCausePanel inc={inc} footer={footer} />
           <InvestigationPanel inc={inc} />
-          <Panel title="Impact (Observe)" actions={<ReadingBadge reading={inc.reading} />} footer={footer}>
+          <Panel title="D1 · Impact (Observe)" actions={<ReadingBadge reading={inc.reading} />} footer={footer}>
             {!ind.metric_path_agrees && (
               <div className="mb-3">
                 <StatusChip tone="warn">metric path disagrees</StatusChip>
@@ -117,11 +124,19 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
             <BudgetBar inc={inc} />
           </Panel>
           <BlastPanel inc={inc} />
+          <PlanPanel inc={inc} primary={null} />
+          {inc.saga.length > 0 && (
+            <Panel title="Remediation saga">
+              <SagaTimeline steps={inc.saga} />
+            </Panel>
+          )}
+          <VerificationPanel inc={inc} primary={primary} />
         </div>
 
         {/* Right column: sticky decision */}
         <div className="col-span-4 space-y-3 sticky top-3">
-          <Panel title="Next decision">
+          <DecisionsPanel inc={inc} ownerTeam={owner?.owner} ownerService={owner?.name} />
+          <Panel title="D3 · Next decision">
             {!action ? (
               <EmptyState>No plan built yet.</EmptyState>
             ) : (
@@ -138,6 +153,10 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
                   <span className="rounded-sm border border-line px-1.5 text-muted">ladder {action.ladder_level}</span>
                 </div>
                 <GuardChain safety={action.safety} compact />
+                <ActionControls inc={inc} action={action} primary={primary} />
+                <a href="#plan" className="block type-sm text-muted hover:text-fg">
+                  All {inc.plan?.actions.length ?? 0} plan steps ↓
+                </a>
                 {inc.plan && inc.plan.rejected.length > 0 && (
                   <div className="pt-2 border-t border-line">
                     <div className="eyebrow text-[10px]">Rejected alternatives</div>
@@ -153,39 +172,113 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
               </div>
             )}
           </Panel>
-          <Panel title="Single screen">
-            <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 type-sm">
-              <dt className="eyebrow text-[10px] pt-0.5">What is burning</dt>
-              <dd>
-                edge SLI {pct(ind.user_visible.sli)} · {t1 ? <TierChip state={t1.state} /> : '—'}
-              </dd>
-              <dt className="eyebrow text-[10px] pt-0.5">What is broken</dt>
-              <dd className="font-mono text-[12px] break-all">
-                {chosen ? `${chosen.object} · ${chosen.field.split('.').pop()}` : inc.attribution.state}
-              </dd>
-              <dt className="eyebrow text-[10px] pt-0.5">What to do</dt>
-              <dd className="font-mono text-[12px]">{action ? `${action.action} (${action.state})` : '—'}</dd>
-              <dt className="eyebrow text-[10px] pt-0.5">Who owns it</dt>
-              <dd className="font-mono text-[12px]">{owner?.owner ?? 'unknown'}</dd>
-            </dl>
-          </Panel>
-          <Panel title="History">
-            <p className="type-sm text-muted">
-              <span className="tnum text-fg">{inc.history_count}</span> events recorded.{' '}
-              <Link to={`/history/${encodeURIComponent(inc.id)}`} className="text-fg underline-offset-2 hover:underline">
-                View all
-              </Link>
-            </p>
-          </Panel>
+          <RecentHistory inc={inc} />
         </div>
       </div>
     </div>
   )
 }
 
-function ActionStateChip({ state }: { state: string }) {
-  const tone = state === 'HELD' ? 'human' : state === 'REFUSED' ? 'crit' : state === 'EXECUTED' ? 'ok' : 'neutral'
-  return <StatusChip tone={tone}>{state}</StatusChip>
+/** Statement §2: the three decisions, answered from the incident view (no hard-coded outcomes). */
+function DecisionsPanel({ inc, ownerTeam, ownerService }: { inc: Incident; ownerTeam?: string; ownerService?: string }) {
+  const ind = inc.indicator
+  const firing = ind.ladder.find((t) => t.state === 'FIRING')
+  const projected = ind.ladder.find((t) => t.state === 'PROJECTED')
+  const t1 = ind.ladder.find((t) => t.tier === 1)
+  const removed = ind.exclusions.reduce((n, e) => n + e.removed, 0)
+  const chosen = chosenCandidate(inc)
+  const action = nextAction(inc)
+
+  const d1 = firing
+    ? { tone: 'crit' as const, text: `Yes · tier ${firing.tier} firing: long ${burn(firing.burn_long)} and short ${burn(firing.burn_short)} ≥ ${burn(firing.factor)}` }
+    : projected
+      ? { tone: 'warn' as const, text: `Not yet · tier ${projected.tier} projected to fire at ${bstTime(projected.projected_fire_at)} if sustained` }
+      : { tone: 'ok' as const, text: `No page · edge burn ${burn(ind.single_window.burn)}${t1 ? ` < ${burn(t1.factor)}` : ''}` }
+
+  const victim = chosen && ownerService && ownerService !== ind.service
+  const human = inc.attribution.human
+  const d2 = human.decision === 'decline'
+    ? { tone: 'neutral' as const, text: `Unattributed · declined by ${human.actor ?? 'Owner'}; needs review` }
+    : human.decision === 'correct' && human.correction
+      ? {
+          tone: 'human' as const,
+          text: `Corrected by ${human.actor ?? 'Owner'}: ${human.correction.object_kind}/${human.correction.object_name} · ${human.correction.field.split('.').pop()} ${human.correction.previous_value} → ${human.correction.current_value}`,
+        }
+      : !chosen
+    ? { tone: 'neutral' as const, text: `Unattributed · ${inc.attribution.state}` }
+    : {
+        tone: 'ok' as const,
+        text: `${victim ? `No · ${ind.service} is the victim. ` : ''}Cause: ${chosen.object} · ${chosen.field.split('.').pop()} ${chosen.old} → ${chosen.new}${chosen.change.sha ? ` · ${chosen.change.sha}` : ''}`,
+      }
+
+  const actions = inc.plan?.actions ?? []
+  const refused = actions.find((a) => a.state === 'REFUSED' || a.safety.some((g) => g.result === 'REFUSE'))
+  const refusedBy = refused?.safety.find((g) => g.result === 'REFUSE')?.guard
+  const holds = (action?.safety ?? []).filter((g) => g.result === 'HOLD').map((g) => g.guard)
+  // ApprovalGuard holding is the consequence of the other holds; name it alone only if nothing else holds.
+  const holdNames = holds.length > 1 ? holds.filter((g) => g !== 'ApprovalGuard') : holds
+  const approvedBy = action?.safety.find((g) => g.guard === 'ApprovalGuard' && g.result === 'PASS')?.reason
+  const d3 = !action
+    ? { tone: 'neutral' as const, text: 'No plan yet' }
+    : inc.status === 'RESOLVED'
+      ? { tone: 'ok' as const, text: `Resolved · ${action.action} executed and verified` }
+      : action.state === 'EXECUTED'
+        ? { tone: 'ok' as const, text: `Executed · ${action.action}${inc.verification.symptom_resolved == null ? '; verification pending' : inc.verification.symptom_resolved ? '; verified' : '; symptom persists'}` }
+        : action.state === 'APPROVED'
+          ? { tone: 'ok' as const, text: `Approved · ${action.action} ${approvedBy ? `(${approvedBy})` : ''}; ready to execute` }
+          : refused && refused === action
+      ? { tone: 'crit' as const, text: `No · ${action.action} refused by ${refusedBy ?? 'safety chain'}` }
+      : refused
+        ? {
+            tone: 'crit' as const,
+            text: `No · ${refused.action} refused by ${refusedBy ?? 'safety chain'}; alternative ${action.action} ${holdNames.length ? `held by ${holdNames.join(' + ')}` : 'allowed'}`,
+          }
+        : holdNames.length
+          ? {
+              tone: 'human' as const,
+              text: `Not automatically · ${action.action} held by ${holdNames.join(' + ')}; needs approval by ${approvers(action) || 'an Owner'}`,
+            }
+          : { tone: 'ok' as const, text: `Yes · ${action.action} passes the safety chain` }
+
+  const toneCls = { crit: 'text-crit', warn: 'text-warn', ok: 'text-ok', human: 'text-human', neutral: 'text-muted' }
+  const row = (id: string, q: string, a: { tone: keyof typeof toneCls; text: string }, sub?: string) => (
+    <div className="py-1.5 border-t border-line first:border-t-0 first:pt-0">
+      <div className="eyebrow text-[10px]">
+        {id} · {q}
+      </div>
+      <div className={`type-sm mt-0.5 ${toneCls[a.tone]}`}>{a.text}</div>
+      {sub && <div className="type-sm text-muted mt-0.5">{sub}</div>}
+    </div>
+  )
+  return (
+    <Panel title="Three decisions">
+      {row('D1', 'Is the SLO burning?', d1, `edge SLI ${pct(ind.user_visible.sli)} · dashboard ${pct(ind.raw.rate)} · exclusions removed ${count(removed)}`)}
+      {row('D2', 'Is the failing service the broken thing?', d2, chosen ? `mechanism ${chosen.mechanism}` : undefined)}
+      {row('D3', 'Can we fix it automatically?', d3, `owner: ${ownerTeam ?? 'unknown'}`)}
+    </Panel>
+  )
+}
+
+/** Approver roles the server named on the HOLDs (e.g. sre-oncall). */
+function approvers(a: PlanAction) {
+  return [...new Set(a.safety.filter((g) => g.result === 'HOLD' && g.approver_role).map((g) => g.approver_role))].join(' or ')
+}
+
+function RecentHistory({ inc }: { inc: Incident }) {
+  const h = useHistory(inc.id)
+  const events = h.data ?? []
+  return (
+    <Panel
+      title={`Timeline (latest 8 of ${events.length || inc.history_count})`}
+      actions={
+        <Link to={`/history/${encodeURIComponent(inc.id)}`} className="type-sm text-muted hover:text-fg">
+          View all
+        </Link>
+      }
+    >
+      {h.isLoading ? <SkeletonRows rows={4} /> : events.length === 0 ? <EmptyState>No events yet.</EmptyState> : <Timeline events={events.slice(-8)} compact />}
+    </Panel>
+  )
 }
 
 function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
@@ -194,12 +287,13 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
   const declined = !chosen || att.state === 'NEEDS_REVIEW' || inc.severity.level === 'UNATTRIBUTED'
   return (
     <Panel
-      title="Root cause"
+      title="D2 · Root cause"
       footer={footer}
       actions={declined ? <StatusChip tone="neutral" dashed icon={CircleHelp}>unattributed</StatusChip> : <StatusChip tone="ok">chosen</StatusChip>}
     >
       {declined ? (
         <div className="space-y-2">
+          <HumanDecision inc={inc} />
           <p className="text-muted">Evidence does not support a specific cause.</p>
           {att.missing_evidence && att.missing_evidence.length > 0 && (
             <div>
@@ -267,16 +361,8 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
               }
             />
           )}
-          <div className="flex gap-2 pt-1">
-            <Button size="sm" disabled disabledReason="Attribution review ships with T2-Z1">
-              Confirm
-            </Button>
-            <Button size="sm" variant="ghost" disabled disabledReason="Attribution review ships with T2-Z1">
-              Correct
-            </Button>
-            <Button size="sm" variant="ghost" disabled disabledReason="Attribution review ships with T2-Z1">
-              Decline
-            </Button>
+          <div className="pt-1">
+            <AttributionReview inc={inc} />
           </div>
         </div>
       )}
@@ -288,7 +374,7 @@ function InvestigationPanel({ inc }: { inc: Incident }) {
   const chosen = chosenCandidate(inc)
   const others = inc.candidates.filter((c) => c !== chosen)
   // ruled_out entries that are not already rendered as a candidate card
-  const extra = inc.ruled_out.filter((r) => !others.some((c) => describes(r.what, c)))
+  const extra = inc.ruled_out.filter((r) => !inc.candidates.some((c) => describes(r, c)))
   const base = chosen ? 1 : 0
   return (
     <Panel title={`Investigation · ${inc.candidates.length + extra.length} hypotheses`}>
@@ -302,7 +388,7 @@ function InvestigationPanel({ inc }: { inc: Incident }) {
               key={c.id}
               rank={base + i + 1}
               candidate={c}
-              reason={inc.ruled_out.find((r) => describes(r.what, c))?.why ?? failedChecks(c)}
+              reason={inc.ruled_out.find((r) => describes(r, c))?.why ?? c.why ?? failedChecks(c)}
             />
           ))}
           {extra.map((r, i) => (
@@ -314,10 +400,11 @@ function InvestigationPanel({ inc }: { inc: Incident }) {
   )
 }
 
-/** A ruled_out entry refers to a candidate when it names the candidate's commit or evidence id. */
-function describes(what: string, c: Incident['candidates'][number]) {
+/** A ruled_out entry refers to a candidate by candidate_id, or by naming its commit or evidence id. */
+function describes(r: Incident['ruled_out'][number], c: Incident['candidates'][number]) {
+  if (r.candidate_id) return r.candidate_id === c.id
   const refs = [c.change.sha, ...c.evidence].filter((x): x is string => !!x)
-  return refs.some((r) => what.includes(r))
+  return refs.some((ref) => r.what.includes(ref))
 }
 
 function failedChecks(c: Incident['candidates'][number]) {
