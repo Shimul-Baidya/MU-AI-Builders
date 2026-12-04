@@ -7,6 +7,8 @@ import type {
   AttributionDecisionRequest,
   ClosureRequest,
   HistoryEvent,
+  PlatformStatus,
+  Readiness,
   Incident,
   IncidentListItem,
   ReplayRequest,
@@ -79,6 +81,32 @@ export function useHealth() {
     queryFn: () => api.get<{ status?: string }>('/healthz'),
     refetchInterval: 5000,
   })
+}
+
+/** /readyz answers 503 when the store, worker or a breaker is not ready; treat any error as not ready. */
+export function useReadiness() {
+  return useQuery({
+    queryKey: ['readyz'],
+    queryFn: async (): Promise<Readiness> => {
+      try {
+        return await api.get<Readiness>('/readyz')
+      } catch (e) {
+        return { status: 'not_ready', error: e instanceof Error ? e.message : String(e) }
+      }
+    },
+    refetchInterval: 5000,
+  })
+}
+
+export function usePlatformStatus() {
+  return useQuery({ queryKey: ['platform', 'status'], queryFn: () => api.get<PlatformStatus>('/platform/status'), refetchInterval: 5000, retry: false })
+}
+
+/** True when the configured reasoning adapter is not the one answering (LLM breaker open → rules). */
+export function useReasoningFallback() {
+  const st = usePlatformStatus()
+  const r = st.data?.reasoning
+  return { fallback: !!r?.configured && !!r?.active && r.configured !== r.active, configured: r?.configured, active: r?.active }
 }
 
 export function useSloConfig() {

@@ -11,6 +11,7 @@ import { EmptyState, ErrorState, SkeletonRows } from '@/components/ops/states'
 import { Button } from '@/components/ui/button'
 import { bstTime, burn, count, pct, pctValue } from '@/lib/format'
 import { bySeverity, isOpen, tier1 } from '@/lib/incident'
+import { isReadOnly } from '@/lib/roles'
 import { useOps } from '@/state/ops'
 
 function nextStep(i: IncidentListItem): string {
@@ -34,7 +35,8 @@ export function OverviewPage() {
   const incidents = useIncidents()
   const services = useServices()
   const navigate = useNavigate()
-  const { autonomy, killSwitch } = useOps()
+  const { autonomy, killSwitch, role } = useOps()
+  const manager = isReadOnly(role)
 
   const list = incidents.data ?? []
   const open = list.filter(isOpen).sort(bySeverity)
@@ -79,6 +81,8 @@ export function OverviewPage() {
         <KPI label="Awaiting approval" value={awaiting} tone={awaiting ? 'human' : 'default'} sub="actions held for an Owner" />
         <KPI label="Agent" value={<span className="font-mono">{autonomy}</span>} tone={killSwitch ? 'crit' : 'default'} sub={killSwitch ? 'kill switch ON' : 'kill switch off'} />
       </KPIStrip>
+
+      {manager && <BudgetPanel items={list} />}
 
       <div className="grid grid-cols-12 gap-3">
         <Panel title="Services" className="col-span-8" bodyClassName="p-0">
@@ -154,7 +158,69 @@ export function OverviewPage() {
       <Panel title="Active incidents" bodyClassName="p-0">
         <IncidentTable items={open} loading={incidents.isLoading} error={incidents.error} />
       </Panel>
+
+      {!manager && <BudgetPanel items={list} />}
     </Page>
+  )
+}
+
+/** Error budget per incident (T2-Z2 manager view). Read-only: every figure comes from the indicator. */
+function BudgetPanel({ items }: { items: IncidentListItem[] }) {
+  const navigate = useNavigate()
+  const rows = items.filter((i) => i.indicator).sort((a, b) => b.indicator!.budget.consumed_pct - a.indicator!.budget.consumed_pct)
+  return (
+    <Panel title="Error budget by incident" bodyClassName="p-0">
+      {rows.length === 0 ? (
+        <EmptyState>No incident has consumed budget.</EmptyState>
+      ) : (
+        <Table>
+          <THead>
+            <tr>
+              <Th>Incident</Th>
+              <Th>SEV</Th>
+              <Th>Service</Th>
+              <Th numeric>Failures charged</Th>
+              <Th numeric>Allowed ({rows[0].indicator!.objective * 100}%)</Th>
+              <Th>Consumed</Th>
+              <Th numeric>Remaining</Th>
+            </tr>
+          </THead>
+          <tbody>
+            {rows.map((i) => {
+              const b = i.indicator!.budget
+              const used = Math.min(100, Math.max(0, b.consumed_pct))
+              return (
+                <Tr key={i.id} onClick={() => navigate(`/incidents/${i.id}`)}>
+                  <Td mono>
+                    {i.id}
+                    {(i as { scenario?: string }).scenario && <span className="text-faint"> · {(i as { scenario?: string }).scenario}</span>}
+                  </Td>
+                  <Td>
+                    <SevBadge severity={i.severity} />
+                  </Td>
+                  <Td mono className="text-muted">
+                    {i.indicator!.service}
+                  </Td>
+                  <Td numeric>{count(b.consumed_failures)}</Td>
+                  <Td numeric className="text-muted">
+                    {count(b.allowed_failures)}
+                  </Td>
+                  <Td>
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-32 rounded-sm bg-raised overflow-hidden" role="meter" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${i.id} budget consumed`}>
+                        <div className="h-full bg-accent" style={{ width: `${Math.max(used, 0.5)}%` }} />
+                      </div>
+                      <span className="type-sm tnum">{pctValue(b.consumed_pct)}</span>
+                    </div>
+                  </Td>
+                  <Td numeric>{pctValue(b.remaining_pct)}</Td>
+                </Tr>
+              )
+            })}
+          </tbody>
+        </Table>
+      )}
+    </Panel>
   )
 }
 

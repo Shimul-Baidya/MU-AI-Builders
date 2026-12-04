@@ -46,6 +46,8 @@ export interface LadderTier {
   burn_short: number | null
   state: TierState
   projected_fire_at: string | null
+  /** How the reading filled a missing window (e.g. "long window extrapolated…"). */
+  assumption?: string
 }
 
 export interface Budget {
@@ -148,6 +150,10 @@ export interface Blast {
   internal_rate: number | null
   user_visible_rate: number | null
   amplification: number | null
+  /** Corrected reading: total attempts ÷ first attempts. */
+  load_amplification?: number | null
+  /** Source counters behind the rates (e.g. upstream_rq_total, upstream_rq_retry). */
+  counters?: Record<string, unknown>
 }
 
 export interface SafetyResult {
@@ -169,6 +175,8 @@ export interface PlanAction {
   autonomy_required: AutonomyLevel | string
   safety: SafetyResult[]
   state: string
+  /** out_of_band | git: how the change reaches the target (SelfHealOwnershipGuard depends on it). */
+  channel?: string
   /** Server-computed hash of `args`; when present the UI sends it back verbatim in approvals. */
   args_hash?: string
 }
@@ -219,6 +227,32 @@ export interface Incident {
   verification: Verification
   agent: AgentSummary
   history_count: number
+  /** Optional per-stage result from the pipeline; the UI derives it from the view when absent. */
+  pipeline?: PipelineStage[]
+}
+
+export interface PipelineStage {
+  stage: string
+  state: 'done' | 'current' | 'stopped' | 'pending' | string
+  reason?: string
+}
+
+/** GET /readyz */
+export interface Readiness {
+  status: string
+  [k: string]: unknown
+}
+
+/** GET /platform/status (subset the UI reads). */
+export interface PlatformStatus {
+  instance?: string
+  version?: string
+  api?: string
+  store?: { adapter?: string; ok?: boolean }
+  reasoning?: { configured?: string; active?: string; breaker?: string }
+  reading?: string
+  incidents?: number
+  [k: string]: unknown
 }
 
 /** GET /incidents may return full views or summaries; the UI only relies on these fields. */

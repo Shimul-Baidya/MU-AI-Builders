@@ -6,16 +6,23 @@ interface AgentNoteProps {
   adapter?: string
   unknowns?: string[]
   extra?: React.ReactNode
+  /** The configured model is down and the rules adapter answered (breaker open). */
+  fallback?: boolean
 }
 
 /** Agent narrative: 2px agent rule, SARDAR tag, ≤3 lines + expander, Still unknown bullets. No confidence %. */
-export function AgentNote({ text, adapter, unknowns, extra }: AgentNoteProps) {
+export function AgentNote({ text, adapter, unknowns, extra, fallback }: AgentNoteProps) {
   const [open, setOpen] = useState(false)
   return (
     <div className="border-l-2 border-agent pl-3 py-0.5">
       <div className="flex items-center gap-2 mb-1">
         <SardarTag adapter={adapter} />
         <span className="type-sm text-faint">Proposed by Sardar</span>
+        {fallback && (
+          <span className="rounded-sm border border-warn px-1 font-mono text-[11px] text-warn" title="The configured model is unavailable; the deterministic rules adapter produced this text">
+            RULES FALLBACK · model unavailable
+          </span>
+        )}
       </div>
       <p className={open ? 'text-fg' : 'text-fg line-clamp-3'}>{text}</p>
       {open && extra}

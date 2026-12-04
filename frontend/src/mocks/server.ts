@@ -560,6 +560,17 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
   const seg = path.split('/').filter(Boolean).map(decodeURIComponent)
 
   if (method === 'GET' && path === '/healthz') return ok({ status: 'ok', mode: 'mock' })
+  if (method === 'GET' && path === '/readyz') return ok({ status: 'ready', mode: 'mock' })
+  if (method === 'GET' && path === '/platform/status')
+    return ok({
+      instance: 'browser-mock',
+      version: 'mock',
+      api: 'ok',
+      store: { adapter: 'sessionStorage', ok: true },
+      reasoning: { configured: 'rules', active: 'rules' },
+      reading: state.config.reading,
+      incidents: state.incidents.size,
+    })
   if (method === 'GET' && path === '/services') return ok(SERVICES)
   if (method === 'GET' && path === '/alerts') return ok([])
 
