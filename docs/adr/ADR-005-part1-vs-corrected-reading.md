@@ -28,7 +28,9 @@
    - We also compute a **projected fire time**: when the long window would cross the threshold if the current rate held.
    - With traffic constant and a clean prior, the long-window error count grows by `error_rate × rps` per second. It crosses the threshold after `t = factor × (1 − objective) × long_window ÷ error_rate`.
    - For A: 14.4 × 0.001 × 3,600 s ÷ 0.142 = 365 s = **6.08 min after onset → 02:06:05**.
-   - The UI shows this "projected page" next to the ladder. Tiers 2–4 stay `INSUFFICIENT_DATA` for 5-minute fixtures.
+   - Such a tier gets the state `PROJECTED`, with `projected_fire_at`. The UI shows this "projected page" next to the ladder.
+   - Tiers 2–4 use the same clean-prior assumption. Their short windows (30 min and longer) are mostly the clean prior, so on a 5-minute fixture they come out `NOT_FIRING`. Each tier carries the assumption it used, and the UI shows it.
+   - The four states are `FIRING`, `PROJECTED`, `NOT_FIRING` and `INSUFFICIENT_DATA` (`backend/core/slo/burn.py`).
 4. **The single-window burn is always shown** next to the two-window ladder, because Decision 1 asks for it.
 5. **Part II scenarios always use the corrected data.** The 72-hour counter fixtures (R8) have real long windows, so no assumption is needed there: all four tiers are evaluated from counters.
 6. **Everything is derived from config and stored observations.** Objective, windows, tier factors and reading are read at compute time. Changing them recomputes from stored observations, with no re-ingest. With a 99% objective, A becomes 14.2× (below 14.4, tier 1 stops firing) and D becomes 4×.
@@ -57,5 +59,6 @@
 
 ## How we check it
 
-- Acceptance tests on both readings and on seed 7: A 142× / 11.8×, B 7× / 0.7×, D 40×, projected fire 02:06:05 (planned, T1-S1 and T1-SH1).
-- Objective changed to 0.99: A's tier 1 flips from FIRING to not firing in the UI, without re-ingest. This is already shown against the mock backend (T1-Z1) and is planned against the real API (T1-S2).
+- Unit tests (**exist**, `backend/tests/unit/test_core.py`, T1-S1): A 142×, B 7× (Part I) and 0.7× (corrected), D 40×; A in the corrected reading is `PROJECTED` with `projected_fire_at` 02:06:05.
+- Acceptance tests (**exist**, `backend/tests/acceptance/test_part1.py`, T1-SH1) run every Part I case in both readings. The seed-7 run is recorded in `docs/EVIDENCE.md`.
+- Objective changed to 0.99: A's single-window burn becomes 14.2× and tier 1 stops firing. A unit test (**exists**, `test_objective_is_config_not_constant`) recomputes the same data with the changed config. In the app, the Config page sends `PUT /api/config/slo` and the incident is recomputed from its stored observations (T1-S2, T1-Z1).

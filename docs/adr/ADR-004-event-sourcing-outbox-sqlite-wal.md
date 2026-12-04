@@ -20,9 +20,9 @@
 
 1. **One shared SQLite database file** for both API instances and the worker:
    - WAL mode, so readers never block the single writer;
-   - `busy_timeout=5000`, short transactions, and `BEGIN IMMEDIATE` for writes;
+   - a 10-second busy timeout, short transactions, and `BEGIN IMMEDIATE` for writes;
    - one retry on `database is locked`.
-2. **Event store.** `events(seq, stream_id, type, payload, actor, role, ts_utc)` is append-only. Incidents, plans, actions and agent runs are streams. Nothing is updated or deleted.
+2. **Event store.** `events(seq, stream_id, type, payload, actor, role, ts)` is append-only, with `ts` in UTC. Incidents, plans, actions and agent runs are streams. Nothing is updated or deleted: database triggers refuse any `UPDATE` or `DELETE` on `events`, so even a bug cannot rewrite history. Ingested observations are stored as the exact bytes received and cannot be updated either, so every view can be recomputed from them.
 3. **Projections (CQRS).** Read models such as `incident_view` are folds over the events. They can be dropped and rebuilt at any time; `POST /admin/rebuild-projections` proves it.
 4. **Transactional outbox.** A command that should cause a side effect writes its event **and** an `outbox` row in the **same transaction**. The worker claims outbox rows, calls the adapter, and appends the result event (`action_executed` with before and after values). Dispatch is at least once, so every `Remediation.execute` is idempotent on the command's key.
 5. **Idempotency table.** `INSERT OR IGNORE` on `idempotency(key)` picks the winner between concurrent submissions. A replay returns the stored result, appends `action_replayed`, and applies nothing. The key is checked **before** state preconditions, so a replay after the incident has moved on still returns the original 200.
@@ -31,6 +31,20 @@
    - on a laptop, `data/platform.db`;
    - in `stack/compose.platform.yml`, the named volume `platform-data`, never a network filesystem.
    The `AuditStore` port keeps Postgres open as a later swap.
+
+### Built so far (4 Dec, 22:46 BST, `main` `b5bd88f`)
+
+| Part | Status |
+|---|---|
+| One SQLite file in WAL mode, path from `DATABASE_URL` or `DB_PATH` | built (`backend/adapters/store/sqlite.py`) |
+| Append-only `events`, enforced by triggers; immutable `observation_sets` | built |
+| Recompute from stored observations when config changes | built (`backend/app/main.py`) |
+| Outbox, idempotency table, `action_replayed`; `BEGIN IMMEDIATE` transactions | built. Checked across two API instances and a separate worker in the R17 kill tests (`docs/EVIDENCE.md` EV-12) |
+| Separate worker process with a 30 s claim lease | built (`backend/worker/run.py`). Killing it leaves actions queued; on restart each runs once (EV-12). The lease takeover has a unit test (`backend/tests/unit/test_worker.py`) |
+| Worker heartbeat and "store writable" in `/api/readyz`; `worker_stalled` alert | built. Readiness goes `degraded`, not unready, when the worker is stale, so the balancer keeps both instances |
+| Retry on `database is locked` | not built. Two instances opening a new database together can fail on `PRAGMA journal_mode=WAL`; `stack/compose.platform.yml` starts them one after the other |
+| Fail-closed refusal of actions when the store cannot be written | not built |
+| Stored projections and `POST /admin/rebuild-projections` | not built. The incident view is computed on each read from stored observations and events. The replay test is T4-S4 |
 
 ## Consequences
 
@@ -57,9 +71,9 @@
 
 ## How we check it
 
-- **Double submit:** the same action twice with the same key gives one `action_executed` and one `action_replayed` (planned, T2-S2).
+- **Double submit:** the same action twice with the same key gives one `action_executed` and one `action_replayed` (**exists** on `backend`: `backend/tests/unit/test_commands.py`, `backend/tests/acceptance/test_chain.py`).
 - **Closure without verification:** 409 `VERIFICATION_REQUIRED` and a `closure_refused` event (planned, T2-S2).
 - **Replay test:** rebuilding projections from events gives the same incident view (planned, T4-S4).
-- **Restart:** stop everything, start again, and the incident and budget are still there (CP2 demo step 6).
-- **R17 kill test:** kill API instance 1 mid-incident. The UI keeps working through instance 2, and a replayed action is applied once. Run with `scripts/kill_one_api.sh` and record the output in `docs/EVIDENCE.md` (planned, T4-N1).
-- **Chaos:** kill the worker mid-incident; queued work resumes when it returns, with nothing lost or duplicated (planned, T4-S4).
+- **Restart:** stop everything, start again, and the incident and budget are still there (**exists**: `docs/EVIDENCE.md` EV-07).
+- **R17 kill test:** kill API instance 1 mid-incident. The UI keeps working through instance 2, and a replayed action is applied once. Run with `scripts/kill_one_api.sh` (**done** 4 Dec, 22:44 BST on `b5bd88f`: 20/20 requests ok; replay applied once; `docs/EVIDENCE.md` EV-12).
+- **Chaos:** kill the worker mid-incident; queued work resumes when it returns, with nothing lost or duplicated (**done by hand** 4 Dec, 22:46 BST, EV-12; the automated chaos test is T4-S4).

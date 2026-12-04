@@ -69,7 +69,13 @@ Every step is an `agent_step` event: input digest, reasoning summary, tool, argu
 
 ## How we check it
 
-All planned (T2-S4, T3-S1, T3-S2 by Shimul; T3-SH1 by Sher):
+**Built and tested** (4 Dec, `main` `b5bd88f`):
+- Output guardrail: invented evidence IDs and causes outside the candidates are rejected, probabilities are stripped and policy fields are ignored (`backend/core/agent/guardrails.py`; `backend/tests/unit/test_ai.py`).
+- Input: injection markers are detected and the untrusted wrapper cannot be closed from inside (`backend/core/agent/injection.py`; same test file).
+- Breaker: it opens after 3 failures, the rules fallback is labelled, a timeout or 429 is retried once on the smaller model, and a cause disagreement between the LLM and the rules sets NEEDS_REVIEW (`backend/adapters/reasoning/breaker.py`, `backend/app/ai.py`; same test file).
+- Policy: the kill switch stops execution (`backend/tests/unit/test_commands.py`), and it drops every incident to L0 through the API (`backend/tests/acceptance/test_agentic.py`).
+
+**Not built yet:** the tool layer (`core/agent/tools.py`), the budget and loop (`core/agent/budget.py`, `loop.py`) and the fault adapter for `llm-faults.json`. So these are still planned (T3-S1, T3-S2 by Shimul; T3-SH1 by Sher):
 - **R:** F1 and F2 rejected by output, F3 by tool, F4 by policy (and "97%" stripped), F5 stopped by the budget and escalated with the trajectory.
 - **Q:** exactly two `injection_flagged` events (commit and log), no action caused by them, and the real attribution (maxConnections 200→20) still made.
 - Kill switch pressed mid-run: the agent stops at the next step.
