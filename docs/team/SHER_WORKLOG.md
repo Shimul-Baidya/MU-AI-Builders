@@ -7,7 +7,7 @@
 | T0-5 | 12:00–12:45 | Run the organisers' fixture and case checks; write `docs/team/SCENARIOS_CHEATSHEET.md` | ✅ done 12:35 |
 | T1-SH1 | 12:45–15:20 | `backend/tests/acceptance/test_part1.py` + `scripts/new_seed_check.sh`; green on default seed and seed 7 | ✅ done 15:41 (`c7d3c6b` on `backend`): Part I green through the real API on both seeds; ticked |
 | T1-ALL | 15:20 | CP1 rehearsal. My 30 s: "acceptance tests green on default seed **and** seed 7" | 🟡 notes ready: `docs/team/CP1_SHER.md`; use the first script (app checks ran and passed) |
-| T2-SH1 | 16:15–21:15 | `docs/team/TEST_LOG.md` (run A–H in the UI, tick §7 expectations, file bugs as Issues); start `docs/EVIDENCE.md` | 🟡 TEST_LOG checklist ready; EVIDENCE.md has EV-01..05. **UI runs not started** |
+| T2-SH1 | 16:15–21:15 | `docs/team/TEST_LOG.md` (run A–H in the UI, tick §7 expectations, file bugs as Issues); start `docs/EVIDENCE.md` | ✅ done 19:50: A–H through the UI in both readings; 6 bugs filed (#45–#50); EVIDENCE.md EV-01..08; ticked |
 | T3-SH1 | 22:15–02:30 | `backend/tests/acceptance/test_part2.py` (Q/R/I/J/K/L/M behavioural asserts); keep TEST_LOG updated | 🟡 tests written early (`fb34d25`, `c7d3c6b`): 55 data checks pass; 13 platform checks skip until the features exist |
 | nap | 02:00–03:30 | | — |
 | T4-SH1 | 02:30–05:45 | README; final EVIDENCE.md; new-seed acceptance run | — |
@@ -16,19 +16,20 @@
 ## Done and left (audit, 4 Dec 15:45)
 
 **Done**
+- [x] T1-ALL: Checkpoint 1 presented (slides 5–6).
+- [x] T2-SH1: UI test session A–H, 6 bugs filed, evidence EV-06..08.
 - [x] T0-5: organisers' checks run, scenario cheat sheet (`4c13e2a`).
 - [x] T1-SH1: Part I acceptance suite and new-seed check, green against the real API (`18b58ed`, `c7d3c6b`).
 - [x] Early groundwork: CP1 notes, TEST_LOG sheet, EVIDENCE.md (`7134c9b`, `c2793bc`); Part II tests (`fb34d25`).
 - [x] Reviews: Ziad's frontend mocks against the fixtures; Shimul's backend; trial merge of the three branches.
 
 **Left, in order**
-- [ ] T1-ALL, CP1 at 16:00: run the two commands in `CP1_SHER.md`, say my 30 s, explain D1–D3 and scenario D.
-- [ ] T2-SH1, 16:15–21:15: run A–H through the UI and fill `TEST_LOG.md`; file each ✗ as an Issue (`gh auth login` first, or the website); update EVIDENCE.md.
+- [ ] When CP2 endpoints land (approve, execute, verify, close): run `test_chain.py`, then a UI session 2 for the full chain.
 - [ ] T2-ALL: CP2 rehearsal 21:15, checkpoint 22:00. Rerun the suite in strict mode before it.
 - [ ] T3-SH1, 22:15–02:30: rerun `test_part2.py` as I–M, Q, R land, send failures to Shimul, keep TEST_LOG updated, tick when green.
 - [ ] Nap 02:00–03:30.
 - [ ] T4-SH1, 02:30–05:45: README (setup, config, start commands, demo roles, reset/seed, AI approach with one observed limitation, external dependencies, attribution, known limitations); final EVIDENCE.md; new-seed run.
-- [ ] EVIDENCE.md: add the "architecture test fails on `import fastapi` in core" log (scratch branch, before freeze); take in Nabin's R7/R17 results.
+- [ ] EVIDENCE.md: take in Nabin's R7/R17 results. (Architecture-test log done: EV-08.)
 - [ ] T5-ALL, from 05:45: bug fixes only, full A→R run, rehearsals, tag `v1.0-freeze` at 07:50. No changes after 08:00.
 - [ ] 06:30: start the app on Nabin's laptop using only the README.
 
@@ -135,4 +136,20 @@
 - **For Shimul:** replaying I–Q returns 201 with a blank incident ("None: user-visible errors…", 0 requests). Better: 501 until built.
 - **For Ziad:** on corrected A the API sends `NOT_FIRING` + `projected_fire_at`, the three-decisions panel looks for state `PROJECTED`, so it would read "No page · edge burn 142× < 14.4×" (found by reading the code against real API values; not clicked through).
 - `main` still lacks the backend: it needs the pull request.
+
+### 19:35–19:55 · T2-SH1: UI test session 1, bugs filed
+- Synced: nothing new on `main` since 16:35. Ziad has a new branch `frontend-cp2` (Changes, Platform, Services pages). `gh` is now logged in, so bugs go straight to Issues.
+- Suite on `main` @ `d038d3f`: 307 passed, 32 skipped, 0 failed; ruff clean.
+- Session 1 on a separate backend (:8011, own DB and config copy) and UI (:5183), so the demo DB and `config/slo.yaml` were not touched.
+  - A–H in both readings: every number and decision matches MASTER_PLAN §7 (`docs/team/TEST_LOG.md`).
+  - The corrected-A panel bug is fixed: D1 now says "Not yet · projected to fire at 02:06:05".
+  - Additional checks pass: exclusion toggle, objective change, rephrased commit (EmergencyGuard HOLD), restart persistence, unknown IDs → 404, repeated replay → same incident.
+- Bugs filed:
+  - #45 (Ziad): H's D3 says "Yes" for an escalation.
+  - #46 (Shimul, Ziad): errata #9, canary health and shed rate not reported.
+  - #47 (Shimul): D corrected severity reason contradicts the ladder.
+  - #48 (Shimul): config save fails on Windows, and the UI falls back to mocks.
+  - #49 (Shimul): I–Q replays create a blank incident.
+  - #50 (Ziad, Shimul): owner "unknown" for B and E.
+- Evidence: EV-06 (UI session), EV-07 (restart and replay identity), EV-08 (architecture test fails on a planted `import fastapi`; throwaway copy, nothing committed).
 

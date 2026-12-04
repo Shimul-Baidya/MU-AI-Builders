@@ -37,12 +37,15 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-02 | R1 (test basis) | Those numbers are unchanged on a regenerated seed (7) | measured | 12:56, 4 Dec, `18b58ed` |
 | EV-03 | R1–R4, A–H | Our platform reproduces cases A–H through its API in both readings | simulated | 15:41, 4 Dec, `c7d3c6b` (`backend`) |
 | EV-04 | R7–R16 (test basis) | Each Section 21 situation (I–R) is in its fixture, found by content, on two seeds | measured | 15:05, 4 Dec, `fb34d25` (`backend`) |
-| EV-05 | I–M, Q, R | Our platform handles I, J, K, L, M, Q, R through its API | not tested (the backend does not read the advanced fixtures yet; a replay returns an empty incident) | 15:34, 4 Dec, `525620d` |
-| R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03 | simulated | 15:41, 4 Dec, `c7d3c6b` |
+| EV-05 | I–M, Q, R | Our platform handles I, J, K, L, M, Q, R through its API | not tested (the backend does not read the advanced fixtures yet; a replay returns an empty incident, #49) | 19:45, 4 Dec, `d038d3f` |
+| EV-06 | R1–R4, A–H | The UI shows A–H as the organisers expect, in both readings | simulated | 19:50, 4 Dec, `d038d3f` |
+| EV-07 | R1, persistence | Incidents, budget and recomputed numbers survive a backend restart; a replay of the same data creates no duplicate | implemented | 19:47, 4 Dec, `d038d3f` |
+| EV-08 | §19 hexagonal boundary | The architecture test fails when the core imports a framework | implemented | 19:48, 4 Dec, `d038d3f` |
+| R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R4 | Recovery ladder with safety classification | EV-03, partly: F held, G refused, H escalated | simulated | 15:41, 4 Dec, `c7d3c6b` |
-| R5 | Idempotent, reversible, audited execution | | not tested | |
+| R5 | Idempotent, reversible, audited execution | EV-07 covers replay deduplication only; action execution and its idempotency key have no endpoint yet | not tested | |
 | R6 | Full chain under injected failure; close only when verified | | not tested | |
 | R7 | OpenTelemetry Collector ingest | | not tested | |
 | R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | | not tested | |
@@ -129,3 +132,41 @@ Each entry states: **requirement · label · environment · workload · steps ·
 - **Limitations:**
   - The fact finders (`oracle_part2.py`) are our own code. The organisers hold the calibration ground truth.
   - Two fixture facts differ from the statement's wording, and both are recorded in the tests' README: J never binds in the window, and P's scrape gap is 6 h before the change.
+
+### EV-06 · UI test session, cases A–H
+- **Requirement:** R1–R4 as a user sees them (Section 13 scenarios).
+- **Label:** simulated (fixtures replayed; no real mesh).
+- **Environment:** Windows 11. Backend `d038d3f` on :8011 with its own SQLite file and a copy of `config/`, so the demo data was not touched. UI (Vite dev server) on :5183 pointed at it. Browser: Microsoft Edge, headless, 1440×900.
+- **Workload:** A–H, each in `part1` and `corrected` (16 incidents), seed 20261203.
+- **Steps:** replay each case; read the incident view the UI renders; screenshot the incident page for A, A-corrected, B, C, D, D-corrected, E, F, G and H; then the additional checks (exclusion toggle, objective change, rephrased commit, unknown IDs, repeated replay). The full sheet is `docs/team/TEST_LOG.md`, session 1.
+- **Expected:** MASTER_PLAN §7 and the organisers' `expected_behaviour`.
+- **Observed (19:40–19:50, 4 Dec):** every number and decision matches. Seven rows differ, all filed or explained:
+  - errata #9: canary health (B) and shed rate (C) are not reported: #46;
+  - D corrected: the severity reason contradicts the ladder: #47;
+  - H: D3 says "Yes" for an escalation: #45;
+  - B and E: the owner card says "unknown": #50;
+  - config save can fail on Windows: #48;
+  - B's `abort_canary` is held at L2 by `config/agent.yaml` instead of "allowed" (a team setting, not a bug).
+- **Limitations:**
+  - The pages were checked as screenshots; evidence drawers were not clicked open, and Approve/Execute were not used (no backend endpoints yet).
+  - G's corrected flap range and a controlled AI failure need features that are not built (T2-S3, T2-S4).
+
+### EV-07 · Persistence across a restart, and replay identity
+- **Requirement:** R1 (budget across restart, additional check) and §8 identity.
+- **Label:** implemented.
+- **Environment:** as EV-06.
+- **Steps:** record A, B and H (severity, tier 1 state, burn, counts, budget); stop the backend process; start it again on the same SQLite file; read the same incidents. Separately, replay A again.
+- **Expected:** identical values after the restart; the repeated replay returns the existing incident.
+- **Observed (19:47, 4 Dec):** A, B and H identical, all 17 incidents listed. The repeated replay returned the same incident with `deduplicated: true` and recorded `replay_suppressed`.
+- **Limitations:** a clean stop and start, not a crash mid-write.
+
+### EV-08 · The hexagonal boundary is enforced by a test
+- **Requirement:** §19 (hexagonal architecture); MASTER_PLAN §8.3 "show the architecture test failing".
+- **Label:** implemented.
+- **Environment:** a throwaway copy of `main` @ `d038d3f`, deleted afterwards; nothing committed.
+- **Steps:** `pytest tests/test_architecture.py -q` on the clean copy; then add `import fastapi` as the first line of `backend/core/slo/burn.py` and run it again.
+- **Observed (19:48, 4 Dec):**
+  - clean: `2 passed`;
+  - with the import: `1 failed, 1 passed`, message `core must not import frameworks, drivers or adapters: core\slourn.py:1 fastapi`.
+- **Limitations:** the test reads import statements; a framework loaded dynamically (for example through `importlib`) would need a different check.
+

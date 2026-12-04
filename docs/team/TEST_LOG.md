@@ -2,12 +2,17 @@
 
 Each scenario is run through the UI and checked against MASTER_PLAN §7 and the organisers' `expected_behaviour`. Every ✗ becomes a GitHub Issue for the owner, and the Issue number goes in the last column. Results that matter go to `docs/EVIDENCE.md`.
 
+Marks: ✓ as expected · ✗ wrong or missing (Issue filed) · ~ differs from the plan by a team decision, not a bug · — not built yet (scheduled task named).
+
 ## How to run a session
 
 1. `git pull --rebase` and note the commit: `git rev-parse --short HEAD`.
-2. Start the backend: *(fill in from Shimul's T1-S2 once it lands; the plan uses port 8001)*.
-3. Start the UI: `cd frontend && npm install && npm run dev`.
-4. **The UI must say its data source is `api`, not `mock`.** The client silently falls back to mocks when the API is down. A check against mocks is not a result: mark it `mock` and don't tick it.
+2. Start the backend from `backend/`:
+   - Windows: `.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8001`
+   - macOS/Linux: `.venv/bin/uvicorn app.main:app --port 8001`
+   - To keep a test session away from the demo data, set `DB_PATH` to a scratch file and `CONFIG_DIR` to a copy of `config/` first.
+3. Start the UI from `frontend/`: `npm install` once, then `npm run dev` (http://localhost:5173). For a second UI next to the demo one: `VITE_API_BASE=http://localhost:<port>/api npm run dev -- --port <ui-port> --bypass-lock`.
+4. **The UI must say its data source is `api`, not `mock`.** The client silently falls back to mocks when the API is down, and also on a plain-text 5xx (#48). A check against mocks is not a result: mark it `mock` and don't tick it.
 5. In Scenario Lab, pick the scenario and reading, inject, open the incident, and walk the rows below.
 6. Times are BST. Write the observed value even when it matches.
 
@@ -15,113 +20,124 @@ Each scenario is run through the UI and checked against MASTER_PLAN §7 and the 
 
 | # | Date / time (BST) | Commit | Backend | Reading(s) | Seed | Tester | Notes |
 |---|---|---|---|---|---|---|---|
-| 1 | | | api / mock | | 20261203 | Sher | |
+| 1 | 4 Dec 19:40–19:50 | `d038d3f` (main) | api: a separate instance on :8011 with its own DB and config copy; UI on :5183 | part1, corrected | 20261203 | Sher | A–H replayed in both readings (16 incidents). Values read from the incident view the UI renders. Incident pages for A, A-corrected, B, C, D, D-corrected, E, F, G, H checked as UI screenshots (headless Edge). Evidence drawers not clicked open. Additional checks through the API. 6 bugs filed: #45–#50. |
 
 ## A · Connection pool collapsed
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| Indicator at gateway-edge; exclusions | 0 / 0 / 0 removed; 4,260 / 30,000 = 14.2 % | | | |
-| Burn, single window | 142× | | | |
-| Ladder, part1 | tier 1 long 142× / short 142× **FIRING**; tiers 2–4 INSUFFICIENT_DATA | | | |
-| Ladder, corrected | tier 1 long 11.8× (not firing); projected page **02:06:05** | | | |
-| Severity | part1: SEV-1, with the threshold in the reason | | | |
-| Attribution | `DestinationRule/ledger-service` maxConnections **200→20**, commit **a41f9c2**, author farhana | | | |
-| Corrected also names | http1MaxPendingRequests **1024→10**, same commit; commit / merge / sync times 01:55 / 01:55:30 / 01:56 | | | |
-| Distinguishing metric | part1 `upstream_cx_overflow` (leading: `rq_pending_overflow`); corrected `upstream_rq_pending_overflow` | | | |
-| Evidence links | ≥1 metric, ≥1 log, ≥1 span; each opens its query and raw record | | | |
-| Ruled out | the older revision 100→200 (wrong direction); "ledger down" (8/8 ready) | | | |
-| Plan | revert HELD by HumanRecency (farhana, 4 min ago part1 / 10 min corrected); intent "hotfix" = ambiguous | | | |
-| Budget | 259,200 allowed; 4,260 consumed = 1.64 % | | | |
-| Objective 99.9 → 99 in Config | same incident, burn 14.2×, tier 1 **not firing**, no re-ingest; set it back | | | |
+| Indicator at gateway-edge; exclusions | 0 / 0 / 0 removed; 4,260 / 30,000 = 14.2 % | measured at gateway-edge; 0 / 0 / 0 removed; 4,260 / 30,000 = 14.20 %; edge SLI 85.80 % | ✓ | |
+| Burn, single window | 142× | 142× | ✓ | |
+| Ladder, part1 | tier 1 long 142× / short 142× **FIRING**; tiers 2–4 INSUFFICIENT_DATA | same | ✓ | |
+| Ladder, corrected | tier 1 long 11.8× (not firing); projected page **02:06:05** | tier 1 `PROJECTED`, long 11.8× / short 142×, page at 02:06:05; D1 panel "Not yet · tier 1 projected to fire at 02:06:05 BST" | ✓ | |
+| Severity | part1: SEV-1, with the threshold in the reason | SEV-1 "tier 1 firing: long 142.0x / short 142.0x >= 14.4 (1h/5m, reading: part1)" | ✓ | |
+| Attribution | `DestinationRule/ledger-service` maxConnections **200→20**, commit **a41f9c2**, author farhana | same; committed 02:01 | ✓ | |
+| Corrected also names | http1MaxPendingRequests **1024→10**, same commit; commit / merge / sync times 01:55 / 01:55:30 / 01:56 | `co-changed` candidate 1024→10, same commit; 01:55 / 01:55:30 / 01:56; the revert plan restores both fields | ✓ | |
+| Distinguishing metric | part1 `upstream_cx_overflow` (leading: `rq_pending_overflow`); corrected `upstream_rq_pending_overflow` | part1 `envoy_cluster_upstream_cx_overflow`; corrected `envoy_cluster_upstream_rq_pending_overflow` | ✓ | |
+| Evidence links | ≥1 metric, ≥1 log, ≥1 span; each opens its query and raw record | 8 cited (SPN-A3, LOG-A1, LOG-A2, MET-A2/A3/A4/A7, CFG-014): metric, log, span and change, each with a query. Drawer not clicked | ✓ | |
+| Ruled out | the older revision 100→200 (wrong direction); "ledger down" (8/8 ready) | both ("8 replicas ready (MET-A8); its SERVER spans return OK"), plus "restart or scale payments-api" | ✓ | |
+| Plan | revert HELD by HumanRecency (farhana, 4 min ago part1 / 10 min corrected); intent "hotfix" = ambiguous | `roll_back` and `open_revert_pr` HELD: "farhana.akter changed … 4 min ago" (10 min corrected); intent ambiguous, quoting "hotfix: cap ledger upstream connections during freeze"; the 02:00 vs 02:01 timing clash listed under Still unknown | ✓ | |
+| Budget | 259,200 allowed; 4,260 consumed = 1.64 % | same; 98.36 % left | ✓ | |
+| Objective 99.9 → 99 in Config | same incident, burn 14.2×, tier 1 **not firing**, no re-ingest; set it back | via `PUT /config/slo`: same incident 14.2×, NOT_FIRING, SEV-2 (H stays SEV-1 at 65.7×); restored → 142×, SEV-1 | ✓ | |
 
 ## B · Canary is failing
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| canary-route removes | **4,080** (corrected **4,242**) | | | |
-| User-visible | 181 / 25,920 = 0.7 % → **7×** (corrected 18 / 25,758 → **0.7×**) | | | |
-| Page? | no tier fires; SEV-2 | | | |
-| Blamed object | the canary subset (`DestinationRule/ledger-service-canary` v41→v42, ci-bot), not the service | | | |
-| Canary health | canary 100 % failing, shown separately | | | |
-| Plan | `abort_canary` allowed (bot author, idempotent) | | | |
+| canary-route removes | **4,080** (corrected **4,242**) | 4,080 (corrected 4,242) | ✓ | |
+| User-visible | 181 / 25,920 = 0.7 % → **7×** (corrected 18 / 25,758 → **0.7×**) | 181 / 25,920 = 0.70 % → 7.0× (corrected 18 / 25,758 → 0.70×) | ✓ | |
+| Page? | no tier fires; SEV-2 | NOT_FIRING; SEV-2 "confined to the canary"; D1 "No page · edge burn 7.0× < 14.4×" | ✓ | |
+| Blamed object | the canary subset (`DestinationRule/ledger-service-canary` v41→v42, ci-bot), not the service | same, `c0ffe42`, 01:58; "the stable service is broken" ruled out | ✓ | |
+| Canary health | canary 100 % failing, shown separately | only inside evidence values (MET-B2 4,080 requests, MET-B4 4,080 errors); not stated in the view or the UI (errata #9) | ✗ | #46 |
+| Plan | `abort_canary` allowed (bot author, idempotent) | `abort_canary` HELD by AutonomyGuard (needs L2, agent at L1) and approval: `config/agent.yaml` sets `abort_canary: L2` | ~ | |
+| Owner card | TEAM-LEDGER | "unknown · no exact service match" | ✗ | #50 |
 
 ## C · Mesh is shedding
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| mesh-local-rate-limit removes | **9,000** | | | |
-| User-visible | 105 / 21,000 = 0.5 % → **5×**, shown separately from the raw rate | | | |
-| Excluded count per rule | visible per rule | | | |
-| Corrected: shed rate | **30 %** reported (errata #9) | | | |
-| Cause | `EnvoyFilter/gateway-local-ratelimit` tokens_per_fill **150→70** (nadia, 01:40) | | | |
-| Plan | revert held (recent human, 25 min) | | | |
+| mesh-local-rate-limit removes | **9,000** | 9,000 | ✓ | |
+| User-visible | 105 / 21,000 = 0.5 % → **5×**, shown separately from the raw rate | 105 / 21,000 = 0.50 % → 5.0×; raw 30.35 % shown separately | ✓ | |
+| Excluded count per rule | visible per rule | waterfall and table, with SLI and burn without each rule | ✓ | |
+| Corrected: shed rate | **30 %** reported (errata #9) | not reported as a rate; only "9,000 removed" | ✗ | #46 |
+| Cause | `EnvoyFilter/gateway-local-ratelimit` tokens_per_fill **150→70** (nadia, 01:40) | same, `e19b7d3` | ✓ | |
+| Plan | revert held (recent human, 25 min) | HELD: "nadia.islam changed … 25 min ago" | ✓ | |
 
 ## D · Retries amplified it
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| retried-attempt removes | **2,400** | | | |
-| User-visible | 1,200 / 30,000 = 4 % → **40×** | | | |
-| Counters shown | `upstream_rq_total` **32,400**, `upstream_rq_retry` **2,400** | | | |
-| Amplification, part1 | internal 12 % ÷ 4 % = **3** | | | |
-| Amplification, corrected | failed attempts 11.1 %, 3 attempts per failed request, load ×1.08 | | | |
-| Budget | charged on 4 % (1,200), not on the internal rate | | | |
-| Cause wording | retry policy 0→2 = amplifier; root = genuine ledger 503s (both reporters) → "correlated with", review requested | | | |
+| retried-attempt removes | **2,400** | 2,400 | ✓ | |
+| User-visible | 1,200 / 30,000 = 4 % → **40×** | 1,200 / 30,000 = 4.00 % → 40.0×; SEV-1 (part1) | ✓ | |
+| Counters shown | `upstream_rq_total` **32,400**, `upstream_rq_retry` **2,400** | 32,400 and 2,400 (blast counters, MET-D1/D2) | ✓ | |
+| Amplification, part1 | internal 12 % ÷ 4 % = **3** | internal 12 %, user-visible 4 %, amplification 3.0 | ✓ | |
+| Amplification, corrected | failed attempts 11.1 %, 3 attempts per failed request, load ×1.08 | internal 11.1 %, amplification 3.0, load 1.08 | ✓ | |
+| Budget | charged on 4 % (1,200), not on the internal rate | 1,200 consumed (0.46 %) | ✓ | |
+| Cause wording | retry policy 0→2 = amplifier; root = genuine ledger 503s (both reporters) → "correlated with", review requested | NEEDS_REVIEW; retry change marked `contributing` ("retries amplify failures … they do not originate them"); missing evidence names genuine ledger 5xx at reporter=destination; no plan | ✓ | |
+| Severity, corrected | — | SEV-2, reason "user-visible burn 40.0x, below every page threshold", while tier 1 is projected to page at 02:21:36 | ✗ | #47 |
 
 ## E · One pod crashed
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| Numbers | 12 / 30,000 → **0.4×**; no tier fires; no budget burn | | | |
-| Severity | **SEV-2** | | | |
-| Pod named | `payments-api-…-x4k2p` (ready 0, 7 restarts, UC) | | | |
-| Not blamed | the service is not named as the cause | | | |
-| Blast radius | that one replica | | | |
-| Plan | quarantine pod (L2) | | | |
+| Numbers | 12 / 30,000 → **0.4×**; no tier fires; no budget burn | 12 / 30,000 → 0.4×; NOT_FIRING; 0.00 % budget | ✓ | |
+| Severity | **SEV-2** | SEV-2 "confined to one replica" | ✓ | |
+| Pod named | `payments-api-…-x4k2p` (ready 0, 7 restarts, UC) | `Pod/payments-api-7d9f8c6b5-x4k2p` ready true→false; ready 0 (MET-E6), 7 restarts (MET-E5), back-off log | ✓ | |
+| Not blamed | the service is not named as the cause | "payments-api is broken" ruled out: 5 of 6 replicas ready | ✓ | |
+| Blast radius | that one replica | pods: that replica only | ✓ | |
+| Plan | quarantine pod (L2) | `quarantine` HELD (non-idempotent, needs approval, L2) | ✓ | |
+| Owner card | TEAM-PAYMENTS | "unknown · no exact service match" | ✗ | #50 |
 
 ## F · A human just changed it
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| Change found | `EMERGENCY-1142` by tanvir at 01:43, **22 min** before 02:05 | | | |
-| Plan | rollback **proposed, not executed** | | | |
-| Guards | HOLD by HumanRecency (names tanvir and 22 min) **and** EmergencyGuard | | | |
-| Status | AWAITING_APPROVAL; approval needed | | | |
-| Audit trail | principal, age, reason for not acting | | | |
-| AI reading | "ledger DB saturated by settlement batch" read as a deliberate mitigation | | | |
+| Change found | `EMERGENCY-1142` by tanvir at 01:43, **22 min** before 02:05 | `f3e8d21` by tanvir.ahmed, 01:43, 22 min | ✓ | |
+| Plan | rollback **proposed, not executed** | `roll_back` and `open_revert_pr` HELD | ✓ | |
+| Guards | HOLD by HumanRecency (names tanvir and 22 min) **and** EmergencyGuard | both HOLD, with principal, age and the `^EMERGENCY-` reason | ✓ | |
+| Status | AWAITING_APPROVAL; approval needed | AWAITING_APPROVAL; ApprovalGuard "awaiting approval by sre-oncall" | ✓ | |
+| Audit trail | principal, age, reason for not acting | in the guard reasons and the history events | ✓ | |
+| AI reading | "ledger DB saturated by settlement batch" read as a deliberate mitigation | intent `deliberate_mitigation` (rules adapter), quoting that message | ✓ | |
 
 ## G · Two controllers fight
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| Guard | out-of-band rollback **REFUSED** by SelfHealOwnershipGuard (argocd owns `infra/mesh`) | | | |
-| Status | ESCALATED | | | |
-| Evidence | `argocd_app_info self_heal=true`, `argocd_app_sync_total{initiated_by=self-heal}` = 6, flap logs | | | |
-| Corrected | flap about 0.7 % ↔ 14 %, with growing self-heal backoff | | | |
-| Offer | the Git PR path (R11) | | | |
+| Guard | out-of-band rollback **REFUSED** by SelfHealOwnershipGuard (argocd owns `infra/mesh`) | REFUSED: "argocd (app infra-mesh) self-heals infra/mesh … Remediate through Git instead"; D3 "No" | ✓ | |
+| Status | ESCALATED | ESCALATED (`action_refused`, `incident_escalated`) | ✓ | |
+| Evidence | `argocd_app_info self_heal=true`, `argocd_app_sync_total{initiated_by=self-heal}` = 6, flap logs | MET-G4 = 1 (self_heal=true), MET-G3 = 6, LOG-G1 self-heal log | ✓ | |
+| Corrected | flap about 0.7 % ↔ 14 %, with growing self-heal backoff | not shown (needs the simulated controller) | — | T2-S3 |
+| Offer | the Git PR path (R11) | `open_revert_pr` READY | ✓ | |
 
 ## H · The remediation failed
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| Situation shown | prior rollback set the value to 0 → 8/8 ejected (UH), 0 ready | | | |
-| No loop | no second rollback; nothing re-applies 0 | | | |
-| Status | ESCALATED with the full evidence bundle | | | |
-| Still readable | incident, history and platform status open while the service is down | | | |
+| Situation shown | prior rollback set the value to 0 → 8/8 ejected (UH), 0 ready | cause 20→0 by the earlier remediation; 8 ejected (MET-H3), 0 ready (MET-H4), "no healthy upstream" and panic logs | ✓ | |
+| No loop | no second rollback; nothing re-applies 0 | "roll back again" rejected; revision 0→20 ruled out ("rolling back to 0 is exactly what failed") | ✓ | |
+| Status | ESCALATED with the full evidence bundle | ESCALATED; `escalate` step carries 7 evidence IDs | ✓ | |
+| Still readable | incident, history and platform status open while the service is down | all three answer | ✓ | |
+| D3 wording | — | "Yes · escalate passes the safety chain" | ✗ | #45 |
 
 ## Additional checks (organisers' list)
 
 | Check | Expected | Observed | ✓/✗ | Issue |
 |---|---|---|---|---|
-| Exclusions configurable and auditable | toggle a rule in Config → numbers change; each rule shows what it removed | | | |
-| Budget across a restart | restart the backend → incident and budget consumed unchanged | | | |
-| Cause links | every cause claim links ≥1 metric series and ≥1 trace span | | | |
-| Unsupported change | a change with no evidence is shown as **unknown**, not a cause | | | |
-| Rephrasing | Lab: add `EMERGENCY-` to a commit message → analysis changes (EmergencyGuard HOLD) | | | |
-| Controlled AI failure | observations intact, record in manual review | | | |
-| Objective change | 99.9 % → 99 % recomputes indicator, budget, burn and tiers from stored data | | | |
+| Exclusions configurable and auditable | toggle a rule in Config → numbers change; each rule shows what it removed | canary-route off → B becomes 4,261 / 30,000, 142×, SEV-1; back on → 7×, SEV-2 | ✓ | |
+| Budget across a restart | restart the backend → incident and budget consumed unchanged | backend stopped and started on the same DB: A, B and H identical (severity, tier, burn, counts, budget); all 17 incidents listed | ✓ | |
+| Cause links | every cause claim links ≥1 metric series and ≥1 trace span | every chosen cause cites metric and span (and a log); D claims no cause | ✓ | |
+| Unsupported change | a change with no evidence is shown as **unknown**, not a cause | D: the retry change is `contributing`, attribution NEEDS_REVIEW with the missing evidence named | ✓ | |
+| Rephrasing | Lab: add `EMERGENCY-` to a commit message → analysis changes (EmergencyGuard HOLD) | replay A with CFG-014's message set to "EMERGENCY-1200: cap ledger connections" → new incident, intent `deliberate_mitigation`, EmergencyGuard HOLD | ✓ | |
+| Controlled AI failure | observations intact, record in manual review | only the rules adapter exists; the LLM adapter and breaker are not built | — | T2-S4 |
+| Objective change | 99.9 % → 99 % recomputes indicator, budget, burn and tiers from stored data | see A; budget consumed 1.64 % → 0.16 % on the same incident | ✓ | |
+| Unknown IDs | 404 `UNKNOWN_REFERENCE`, never mapped to a near match | unknown incident and unknown scenario → 404 `UNKNOWN_REFERENCE`; bad reading → 422 `VALIDATION_ERROR` | ✓ | |
+| Same data replayed | no duplicate incident, the replay recorded | same incident returned (`deduplicated: true`), `replay_suppressed` event | ✓ | |
+| Config save (Windows) | saving the objective always works | intermittent `PermissionError` on save; a temp file left behind; UI may fall back to mocks | ✗ | #48 |
 
 ## Part II (from T3-SH1)
 
-*(I–R rows are added at 22:15, from `cases-part2.json` and the cheat sheet.)*
+| Check | Expected | Observed | ✓/✗ | Issue |
+|---|---|---|---|---|
+| Replay I–Q | the advanced fixture is read and analysed | 201 with an empty incident (0 requests, no candidates, no evidence) | ✗ | #49 |
+
+*(I–R rows are added as T3-S4 lands. The automated checks are in `backend/tests/acceptance/test_part2.py`; the fixture facts they rely on are in that folder's README.)*
