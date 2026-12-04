@@ -15,7 +15,7 @@ import { Panel } from '@/components/ops/Panel'
 import { FieldDiff, ObjectRef, UntrustedText } from '@/components/ops/refs'
 import { EmptyState, ErrorState, Skeleton, SkeletonRows } from '@/components/ops/states'
 import { StatusChip } from '@/components/ops/StatusChip'
-import { LifecycleStatus, ReadingBadge, SevBadge, TierChip } from '@/components/ops/badges'
+import { LifecycleStatus, ReadingBadge, SevBadge } from '@/components/ops/badges'
 import { Button } from '@/components/ui/button'
 import { bstTime, burn, count, pct, pctValue } from '@/lib/format'
 import { chosenCandidate, nextAction, ownerOf } from '@/lib/incident'
@@ -102,7 +102,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
         <div className="col-span-8 space-y-3 min-w-0">
           <RootCausePanel inc={inc} footer={footer} />
           <InvestigationPanel inc={inc} />
-          <Panel title="Impact (Observe)" actions={<ReadingBadge reading={inc.reading} />} footer={footer}>
+          <Panel title="D1 · Impact (Observe)" actions={<ReadingBadge reading={inc.reading} />} footer={footer}>
             {!ind.metric_path_agrees && (
               <div className="mb-3">
                 <StatusChip tone="warn">metric path disagrees</StatusChip>
@@ -121,7 +121,8 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
 
         {/* Right column: sticky decision */}
         <div className="col-span-4 space-y-3 sticky top-3">
-          <Panel title="Next decision">
+          <DecisionsPanel inc={inc} ownerTeam={owner?.owner} ownerService={owner?.name} />
+          <Panel title="D3 · Next decision">
             {!action ? (
               <EmptyState>No plan built yet.</EmptyState>
             ) : (
@@ -153,22 +154,6 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
               </div>
             )}
           </Panel>
-          <Panel title="Single screen">
-            <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 type-sm">
-              <dt className="eyebrow text-[10px] pt-0.5">What is burning</dt>
-              <dd>
-                edge SLI {pct(ind.user_visible.sli)} · {t1 ? <TierChip state={t1.state} /> : '—'}
-              </dd>
-              <dt className="eyebrow text-[10px] pt-0.5">What is broken</dt>
-              <dd className="font-mono text-[12px] break-all">
-                {chosen ? `${chosen.object} · ${chosen.field.split('.').pop()}` : inc.attribution.state}
-              </dd>
-              <dt className="eyebrow text-[10px] pt-0.5">What to do</dt>
-              <dd className="font-mono text-[12px]">{action ? `${action.action} (${action.state})` : '—'}</dd>
-              <dt className="eyebrow text-[10px] pt-0.5">Who owns it</dt>
-              <dd className="font-mono text-[12px]">{owner?.owner ?? 'unknown'}</dd>
-            </dl>
-          </Panel>
           <Panel title="History">
             <p className="type-sm text-muted">
               <span className="tnum text-fg">{inc.history_count}</span> events recorded.{' '}
@@ -183,6 +168,68 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
   )
 }
 
+/** Statement §2: the three decisions, answered from the incident view (no hard-coded outcomes). */
+function DecisionsPanel({ inc, ownerTeam, ownerService }: { inc: Incident; ownerTeam?: string; ownerService?: string }) {
+  const ind = inc.indicator
+  const firing = ind.ladder.find((t) => t.state === 'FIRING')
+  const projected = ind.ladder.find((t) => t.state === 'PROJECTED')
+  const t1 = ind.ladder.find((t) => t.tier === 1)
+  const removed = ind.exclusions.reduce((n, e) => n + e.removed, 0)
+  const chosen = chosenCandidate(inc)
+  const action = nextAction(inc)
+
+  const d1 = firing
+    ? { tone: 'crit' as const, text: `Yes · tier ${firing.tier} firing: long ${burn(firing.burn_long)} and short ${burn(firing.burn_short)} ≥ ${burn(firing.factor)}` }
+    : projected
+      ? { tone: 'warn' as const, text: `Not yet · tier ${projected.tier} projected to fire at ${bstTime(projected.projected_fire_at)} if sustained` }
+      : { tone: 'ok' as const, text: `No page · edge burn ${burn(ind.single_window.burn)}${t1 ? ` < ${burn(t1.factor)}` : ''}` }
+
+  const victim = chosen && ownerService && ownerService !== ind.service
+  const d2 = !chosen
+    ? { tone: 'neutral' as const, text: `Unattributed · ${inc.attribution.state}` }
+    : {
+        tone: 'ok' as const,
+        text: `${victim ? `No · ${ind.service} is the victim. ` : ''}Cause: ${chosen.object} · ${chosen.field.split('.').pop()} ${chosen.old} → ${chosen.new}${chosen.change.sha ? ` · ${chosen.change.sha}` : ''}`,
+      }
+
+  const actions = inc.plan?.actions ?? []
+  const refused = actions.find((a) => a.state === 'REFUSED' || a.safety.some((g) => g.result === 'REFUSE'))
+  const refusedBy = refused?.safety.find((g) => g.result === 'REFUSE')?.guard
+  const holds = (action?.safety ?? []).filter((g) => g.result === 'HOLD').map((g) => g.guard)
+  // ApprovalGuard holding is the consequence of the other holds; name it alone only if nothing else holds.
+  const holdNames = holds.length > 1 ? holds.filter((g) => g !== 'ApprovalGuard') : holds
+  const d3 = !action
+    ? { tone: 'neutral' as const, text: 'No plan yet' }
+    : refused && refused === action
+      ? { tone: 'crit' as const, text: `No · ${action.action} refused by ${refusedBy ?? 'safety chain'}` }
+      : refused
+        ? {
+            tone: 'crit' as const,
+            text: `No · ${refused.action} refused by ${refusedBy ?? 'safety chain'}; alternative ${action.action} ${holdNames.length ? `held by ${holdNames.join(' + ')}` : 'allowed'}`,
+          }
+        : holdNames.length
+          ? { tone: 'human' as const, text: `Not automatically · ${action.action} held by ${holdNames.join(' + ')}; an Owner must approve` }
+          : { tone: 'ok' as const, text: `Yes · ${action.action} passes the safety chain` }
+
+  const toneCls = { crit: 'text-crit', warn: 'text-warn', ok: 'text-ok', human: 'text-human', neutral: 'text-muted' }
+  const row = (id: string, q: string, a: { tone: keyof typeof toneCls; text: string }, sub?: string) => (
+    <div className="py-1.5 border-t border-line first:border-t-0 first:pt-0">
+      <div className="eyebrow text-[10px]">
+        {id} · {q}
+      </div>
+      <div className={`type-sm mt-0.5 ${toneCls[a.tone]}`}>{a.text}</div>
+      {sub && <div className="type-sm text-muted mt-0.5">{sub}</div>}
+    </div>
+  )
+  return (
+    <Panel title="Three decisions">
+      {row('D1', 'Is the SLO burning?', d1, `edge SLI ${pct(ind.user_visible.sli)} · dashboard ${pct(ind.raw.rate)} · exclusions removed ${count(removed)}`)}
+      {row('D2', 'Is the failing service the broken thing?', d2, chosen ? `mechanism ${chosen.mechanism}` : undefined)}
+      {row('D3', 'Can we fix it automatically?', d3, `owner: ${ownerTeam ?? 'unknown'}`)}
+    </Panel>
+  )
+}
+
 function ActionStateChip({ state }: { state: string }) {
   const tone = state === 'HELD' ? 'human' : state === 'REFUSED' ? 'crit' : state === 'EXECUTED' ? 'ok' : 'neutral'
   return <StatusChip tone={tone}>{state}</StatusChip>
@@ -194,7 +241,7 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
   const declined = !chosen || att.state === 'NEEDS_REVIEW' || inc.severity.level === 'UNATTRIBUTED'
   return (
     <Panel
-      title="Root cause"
+      title="D2 · Root cause"
       footer={footer}
       actions={declined ? <StatusChip tone="neutral" dashed icon={CircleHelp}>unattributed</StatusChip> : <StatusChip tone="ok">chosen</StatusChip>}
     >
