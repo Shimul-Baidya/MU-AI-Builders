@@ -19,8 +19,7 @@ export function SimulationSwitch() {
   }
   const reset = async () => {
     await api.post('/admin/reset')
-    qc.clear()
-    toastInfo('Simulation reset', 'A, B, E, F, G, H reloaded')
+    window.location.reload()
   }
   return (
     <div className="px-3 py-2 border-t border-line space-y-1.5">

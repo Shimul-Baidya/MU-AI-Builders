@@ -17,6 +17,9 @@ import type {
   ReplayResponse,
   Service,
   SloConfig,
+  PlanEditRequest,
+  TakeoverRequest,
+  TrajectoryStep,
 } from './types'
 
 export const qk = {
@@ -200,13 +203,14 @@ export function useHistory(entityId: string | undefined, opts?: { refetchInterva
 }
 
 /** Every incident command refreshes the incident, its history and the list. No optimistic UI (FRONTEND_DESIGN §8). */
-function useIncidentCommand<TReq, TRes>(incidentId: string, path: string) {
+function useIncidentCommand<TReq, TRes>(incidentId: string, path: string | ((body: TReq) => string)) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: TReq) => api.post<TRes>(`/incidents/${encodeURIComponent(incidentId)}${path}`, body),
+    mutationFn: (body: TReq) => api.post<TRes>(`/incidents/${encodeURIComponent(incidentId)}${typeof path === 'string' ? path : path(body)}`, body),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.incident(incidentId) })
       qc.invalidateQueries({ queryKey: qk.history(incidentId) })
+      qc.invalidateQueries({ queryKey: ['trajectory', incidentId] })
       qc.invalidateQueries({ queryKey: qk.incidents, exact: true })
     },
   })
@@ -217,3 +221,17 @@ export const useApproval = (id: string) => useIncidentCommand<ApprovalRequest, u
 export const useExecuteAction = (id: string) => useIncidentCommand<ActionRequest, ActionResult>(id, '/actions')
 export const useVerify = (id: string) => useIncidentCommand<{ actor: string }, unknown>(id, '/verification')
 export const useClose = (id: string) => useIncidentCommand<ClosureRequest, unknown>(id, '/closure')
+export const usePlanEdit = (id: string) =>
+  useIncidentCommand<PlanEditRequest & { plan_id: string }, unknown>(id, (b) => `/plans/${encodeURIComponent(b.plan_id)}/edit`)
+export const useTakeover = (id: string) => useIncidentCommand<TakeoverRequest, unknown>(id, '/agent/takeover')
+
+/** GET /incidents/{id}/trajectory. A 404 NOT_IMPLEMENTED (endpoint not on the backend yet) is not retried. */
+export function useTrajectory(id: string | undefined) {
+  return useQuery({
+    queryKey: ['trajectory', id ?? ''],
+    queryFn: async () => unwrapList<TrajectoryStep>(await api.get(`/incidents/${encodeURIComponent(id!)}/trajectory`)),
+    enabled: !!id,
+    retry: false,
+    refetchInterval: (q) => (q.state.error ? false : 5000),
+  })
+}

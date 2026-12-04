@@ -19,6 +19,8 @@ import { LifecycleStatus, ReadingBadge, SevBadge } from '@/components/ops/badges
 import { ActionControls, ActionStateChip } from '@/components/incident/ActionControls'
 import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
 import { PlanPanel } from '@/components/incident/PlanPanel'
+import { TakeoverButton } from '@/components/incident/Takeover'
+import { TrajectoryPanel } from '@/components/incident/Trajectory'
 import { CloseIncidentButton, VerificationPanel } from '@/components/incident/Verification'
 import { BlastGraph, type BlastNode } from '@/components/ops/BlastGraph'
 import { PipelineStepper } from '@/components/ops/PipelineStepper'
@@ -86,6 +88,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
           <ReadingBadge reading={inc.reading} />
           <SevBadge severity={inc.severity} />
           <LifecycleStatus status={inc.status} />
+          <TakeoverButton inc={inc} />
           <CloseIncidentButton inc={inc} primary={primary} />
         </div>
       </div>
@@ -138,6 +141,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
             </Panel>
           )}
           <VerificationPanel inc={inc} primary={primary} />
+          <TrajectoryPanel inc={inc} />
         </div>
 
         {/* Right column: sticky decision */}

@@ -205,6 +205,8 @@ export interface AgentSummary {
   kill_switch: boolean
   steps: number
   last_guardrail: string
+  /** Set once a human takes over: the agent stops at its next step. */
+  takeover?: { actor: string; role?: string; ts: string; rationale?: string } | null
 }
 
 export interface Incident {
@@ -399,4 +401,41 @@ export interface HistoryEvent {
   before?: unknown
   after?: unknown
   detail?: unknown
+}
+
+/** POST /incidents/{id}/plans/{pid}/edit: operator edit, stored as a correction. */
+export interface PlanEditRequest {
+  action_id: string
+  args: Record<string, unknown>
+  actor: string
+  role: string
+  rationale: string
+}
+
+/** POST /incidents/{id}/agent/takeover */
+export interface TakeoverRequest {
+  actor: string
+  role: string
+  rationale: string
+}
+
+export interface GuardrailDecision {
+  layer: string
+  decision: 'ALLOW' | 'HOLD' | 'REJECT' | string
+  reason?: string
+}
+
+/** GET /incidents/{id}/trajectory: one bounded-agent step (recorded as an agent_step event). */
+export interface TrajectoryStep {
+  step: number
+  ts: string
+  kind: 'tool' | 'model' | 'human' | string
+  tool: string
+  args?: Record<string, unknown>
+  result?: string
+  evidence?: string[]
+  guardrails: GuardrailDecision[]
+  tokens?: number
+  duration_ms?: number
+  rejected?: boolean
 }

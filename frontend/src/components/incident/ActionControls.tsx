@@ -12,6 +12,7 @@ import { bstTime } from '@/lib/format'
 import { argsHash, canonicalJson } from '@/lib/hash'
 import type { PrimaryStep } from '@/lib/incident'
 import { canApprove, canOperate } from '@/lib/roles'
+import { PlanEditDialog } from './PlanEditDialog'
 import { useOps } from '@/state/ops'
 
 const STATE_TONE: Record<string, Tone> = { READY: 'neutral', HELD: 'human', PROPOSED: 'neutral', APPROVED: 'ok', EXECUTED: 'ok', REFUSED: 'crit', REJECTED: 'crit' }
@@ -54,7 +55,7 @@ export function ActionControls({ inc, action, primary }: Props) {
   const approval = useApproval(inc.id)
   const exec = useExecuteAction(inc.id)
   const hash = useArgsHash(action)
-  const [dialog, setDialog] = useState<'approve' | 'reject' | null>(null)
+  const [dialog, setDialog] = useState<'approve' | 'reject' | 'edit' | null>(null)
   const [result, setResult] = useState<ActionResult | null>(null)
 
   const approveGate = canApprove(role)
@@ -90,8 +91,8 @@ export function ActionControls({ inc, action, primary }: Props) {
             <Check /> Approve
           </Button>
         )}
-        {decidable && (
-          <Button size="sm" variant="ghost" disabled disabledReason="Plan edit (stored as a correction) ships with T3-Z1">
+        {(decidable || action.state === 'APPROVED') && !refused && (
+          <Button size="sm" variant="ghost" disabled={!approveGate.allowed} disabledReason={approveGate.reason} onClick={() => setDialog('edit')}>
             <Pencil /> Edit
           </Button>
         )}
@@ -143,6 +144,7 @@ export function ActionControls({ inc, action, primary }: Props) {
           }
         }}
       />
+      {dialog === 'edit' && <PlanEditDialog open onClose={() => setDialog(null)} inc={inc} action={action} />}
       <RejectDialog
         open={dialog === 'reject'}
         onClose={() => setDialog(null)}
