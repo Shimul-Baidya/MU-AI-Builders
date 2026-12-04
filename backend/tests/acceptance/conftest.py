@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from . import oracle
+from . import oracle, oracle_part2
 from .driver import NotReady, make_platform, target
 from .paths import cases_dir, fixture_file, fixtures_dir, not_ready, strict
 
@@ -42,6 +42,23 @@ class Replays:
                 self._seen[key] = self.platform.replay(doc, path, reading)
             except NotReady as exc:
                 self._seen[key] = exc
+        return self._unwrap(key)
+
+    def advanced(self, case: dict) -> tuple[dict, dict | None]:
+        """A Part II case (fixtures/advanced): the fixture and the incident view, replayed once."""
+        path = fixtures_dir() / case["fixture"]
+        if not path.exists():
+            pytest.skip(f"no fixture {path}")
+        doc = oracle_part2.load(str(path))
+        key = (case["fixture"], "")
+        if key not in self._seen:
+            try:
+                self._seen[key] = self.platform.replay(doc, path, None)
+            except NotReady as exc:
+                self._seen[key] = exc
+        return doc, self._unwrap(key)
+
+    def _unwrap(self, key: tuple[str, str]) -> dict | None:
         seen = self._seen[key]
         if isinstance(seen, NotReady):
             not_ready(str(seen))

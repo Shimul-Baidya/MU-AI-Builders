@@ -136,9 +136,11 @@ class ApiPlatform:
         assert r.status_code < 400, f"{method} {path} -> {r.status_code}: {r.text[:800]}"
         return r.json()
 
-    def replay(self, doc: dict, path: Path, reading: str) -> dict | None:
-        body = {"scenario": doc["scenario"], "reading": reading,
-                "fixtures_dir": str(fixtures_dir())}
+    def replay(self, doc: dict, path: Path, reading: str | None) -> dict | None:
+        """Part I sends its reading; Part II (72 h counters, no reading applies) sends none."""
+        body = {"scenario": doc["scenario"], "fixtures_dir": str(fixtures_dir())}
+        if reading:
+            body["reading"] = reading
         ids = self._call("POST", "/replays", json=body).get("incident_ids") or []
         return self.incident(ids[0]) if ids else None
 
@@ -147,6 +149,9 @@ class ApiPlatform:
 
     def get(self, path: str) -> dict:
         return self._call("GET", path)
+
+    def post(self, path: str, body: dict) -> dict:
+        return self._call("POST", path, json=body)
 
     def slo_config(self) -> dict:
         return self._call("GET", "/config/slo")
@@ -188,7 +193,9 @@ class SelfTestStandIn:
         self.objective = float(load_cases(1).get("objective", 0.999))
         self._docs: dict[str, tuple[dict, str]] = {}
 
-    def replay(self, doc: dict, path: Path, reading: str) -> dict:
+    def replay(self, doc: dict, path: Path, reading: str | None) -> dict:
+        if "request_observations" not in doc:
+            raise NotReady("the selftest stand-in covers Part I indicators only")
         incident_id = f"SELFTEST-{len(self._docs) + 1:04d}"
         self._docs[incident_id] = (doc, reading)
         return self.incident(incident_id)
@@ -222,6 +229,9 @@ class SelfTestStandIn:
         }
 
     def get(self, path: str) -> dict:
+        raise NotReady(f"the selftest stand-in has no {path}")
+
+    def post(self, path: str, body: dict) -> dict:
         raise NotReady(f"the selftest stand-in has no {path}")
 
     def slo_config(self) -> dict:
