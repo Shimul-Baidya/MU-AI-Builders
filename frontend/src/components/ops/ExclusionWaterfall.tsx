@@ -130,3 +130,51 @@ export function ExclusionWaterfall({ indicator }: { indicator: Indicator }) {
     </div>
   )
 }
+
+/**
+ * Errata #9 (#46): excluded canary and rate-limited requests are still real user failures, so report the
+ * canary's health and the shed rate next to the indicator. Prefers the backend's `indicator.reported`;
+ * otherwise derives it from the view: share = removed ÷ raw total, and when exactly one rule removed
+ * traffic, the excluded group's failures = raw errors − user-visible errors (exact, not estimated).
+ */
+export function ReportedExclusions({ indicator: ind }: { indicator: Indicator }) {
+  const reported = (ind as Indicator & { reported?: Record<string, unknown> }).reported
+  const active = ind.exclusions.filter((e) => e.removed > 0)
+  if (!reported && active.length === 0) return null
+  const excludedErrors = ind.raw.errors - ind.user_visible.errors
+  return (
+    <div className="mt-3 rounded-sm border border-line px-2.5 py-2 type-sm" data-testid="reported-exclusions">
+      <div className="eyebrow text-[10px] mb-1">Reported alongside the indicator (errata #9)</div>
+      {reported ? (
+        <dl className="grid grid-cols-[180px_1fr] gap-y-0.5 font-mono">
+          {Object.entries(reported).map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted">{k}</dt>
+              <dd>{typeof v === 'number' ? (v <= 1 ? pct(v, 1) : count(v)) : JSON.stringify(v)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <ul className="space-y-0.5">
+          {active.map((e) => (
+            <li key={e.id}>
+              <span className="font-mono text-fg">{e.id}</span>
+              <span className="text-muted">
+                {' '}
+                · {count(e.removed)} requests excluded = <span className="font-mono text-fg">{pct(e.removed / ind.raw.total, 1)}</span> of all traffic
+                {active.length === 1 && (
+                  <>
+                    {' '}
+                    · {count(excludedErrors)} of them failed ={' '}
+                    <span className={excludedErrors / e.removed > 0.5 ? 'font-mono text-crit' : 'font-mono text-fg'}>{pct(excludedErrors / e.removed, 1)}</span> failure rate in this group
+                  </>
+                )}
+              </span>
+            </li>
+          ))}
+          <li className="text-faint">Excluded from the SLO, not from reality: these users still saw failures.</li>
+        </ul>
+      )}
+    </div>
+  )
+}

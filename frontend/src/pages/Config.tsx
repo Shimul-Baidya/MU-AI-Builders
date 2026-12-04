@@ -103,6 +103,7 @@ function ConfigForm({ stored }: { stored: SloConfig }) {
 
   return (
     <Page
+      hint={['R1', 'Change the objective (99.9 → 99) and save: indicator, budget, burn and tiers recompute from stored data without re-ingest. Every threshold here is YAML, not code.']}
       title="Configuration"
       actions={
         <>

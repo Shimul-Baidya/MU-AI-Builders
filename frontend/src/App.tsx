@@ -11,6 +11,9 @@ import { PlatformPage } from './pages/Platform'
 import { ServicesPage } from './pages/Services'
 import { PlannedPage } from './pages/Planned'
 import { ScenarioLabPage } from './pages/ScenarioLab'
+import { SloLabPage } from './pages/SloLab'
+import { LearnPage } from './pages/Learn'
+import { AgentActivityPage } from './pages/AgentActivity'
 
 export function App() {
   return (
@@ -23,12 +26,12 @@ export function App() {
         <Route path="config" element={<ConfigPage />} />
         <Route path="services" element={<ServicesPage />} />
         <Route path="changes" element={<ChangesPage />} />
-        <Route path="agent" element={<PlannedPage title="Agent Activity" task="T3-Z1" scope="agent runs and trajectory replay (R15)." />} />
+        <Route path="agent" element={<AgentActivityPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="history/:entityId" element={<HistoryPage />} />
-        <Route path="slo" element={<PlannedPage title="SLO Lab" task="T3-Z2" scope="72 h tier charts, scrape gaps, counter resets, merchant SLI, export (R8)." />} />
+        <Route path="slo" element={<SloLabPage />} />
         <Route path="platform" element={<PlatformPage />} />
-        <Route path="learn" element={<PlannedPage title="Learn" task="T4-Z1" scope="calibration, corrections, PIR (R14)." />} />
+        <Route path="learn" element={<LearnPage />} />
         <Route path="dev/components" element={<DevComponentsPage />} />
         <Route path="*" element={<PlannedPage title="Not found" task="—" scope="no screen at this route." />} />
       </Route>

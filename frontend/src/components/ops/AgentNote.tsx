@@ -24,10 +24,10 @@ export function AgentNote({ text, adapter, unknowns, extra, fallback, action, re
   const [open, setOpen] = useState(false)
   return (
     <div className="border-l-2 border-agent pl-3 py-0.5">
-      <div className="flex items-center gap-2 mb-1">
+      <div className="flex items-center gap-2 mb-1 min-w-0">
         <SardarTag />
         <AiAdapterBadge adapter={adapter} />
-        <span className="type-sm text-faint">Proposed by Sardar</span>
+        <span className="type-sm text-faint shrink-0">Proposed by Sardar</span>
         {action && <span className="ml-auto">{action}</span>}
         {showBreakerNote && (
           <span className="rounded-sm border border-warn px-1 font-mono text-[11px] text-warn" title="The configured model is unavailable; the deterministic rules adapter produced this text">

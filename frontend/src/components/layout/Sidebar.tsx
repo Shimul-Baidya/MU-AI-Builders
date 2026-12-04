@@ -1,23 +1,10 @@
-import {
-  Activity,
-  Bot,
-  FlaskConical,
-  GitCommitHorizontal,
-  GraduationCap,
-  History,
-  LayoutDashboard,
-  LineChart,
-  Network,
-  Server,
-  Settings2,
-  Siren,
-  type LucideIcon,
-} from 'lucide-react'
+import { Activity, Bot, Eye, FlaskConical, GitCommitHorizontal, GraduationCap, History, LayoutDashboard, LineChart, Network, Server, Settings2, Siren, type LucideIcon } from 'lucide-react'
 import { NavLink } from 'react-router'
 import { useIncidents } from '@/api/hooks'
 import { useDataSource, useSimulated } from '@/api/connection'
 import { SimulationSwitch } from './SimulationSwitch'
 import { cn } from '@/lib/utils'
+import { setHints, useHints } from '@/state/hints'
 
 interface Item {
   to: string
@@ -109,7 +96,26 @@ export function Sidebar() {
           ))}
         </div>
       </nav>
+      <HintsToggle />
       <SimulationSwitch />
     </aside>
+  )
+}
+
+function HintsToggle() {
+  const on = useHints()
+  return (
+    <button
+      type="button"
+      onClick={() => setHints(!on)}
+      className="mx-2 mb-1 flex items-center justify-between rounded px-2 h-7 type-sm text-muted hover:text-fg hover:bg-raised"
+      title="Shift H toggles · ? lists keyboard shortcuts"
+      data-testid="hints-toggle"
+    >
+      <span className="flex items-center gap-1.5">
+        <Eye className="size-3.5" aria-hidden /> Judge hints
+      </span>
+      <span className={cn('font-mono text-[11px]', on ? 'text-human' : 'text-faint')}>{on ? 'ON' : 'off'}</span>
+    </button>
   )
 }

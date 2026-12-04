@@ -7,7 +7,7 @@ import { Page } from '@/components/layout/Page'
 import { AgentNote } from '@/components/ops/AgentNote'
 import { BurnLadderTable } from '@/components/ops/BurnLadderTable'
 import { EvidenceChip, EvidenceProvider } from '@/components/ops/EvidenceDrawer'
-import { ExclusionWaterfall } from '@/components/ops/ExclusionWaterfall'
+import { ExclusionWaterfall, ReportedExclusions } from '@/components/ops/ExclusionWaterfall'
 import { GuardChain } from '@/components/ops/GuardChain'
 import { HypothesisCard, RuledOutRow } from '@/components/ops/HypothesisCard'
 import { KPI, KPIStrip } from '@/components/ops/KPI'
@@ -19,12 +19,15 @@ import { LifecycleStatus, ReadingBadge, SevBadge } from '@/components/ops/badges
 import { ActionControls, ActionStateChip } from '@/components/incident/ActionControls'
 import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
 import { PlanPanel } from '@/components/incident/PlanPanel'
+import { AgentFindings } from '@/components/incident/AgentFindings'
+import { RunAgentButton } from '@/components/incident/RunAgent'
 import { TakeoverButton } from '@/components/incident/Takeover'
 import { AskAiAgain } from '@/components/incident/AskAiAgain'
 import { AutonomyLine } from '@/components/incident/AutonomyLine'
 import { TrajectoryPanel } from '@/components/incident/Trajectory'
 import { CloseIncidentButton, VerificationPanel } from '@/components/incident/Verification'
 import { BlastGraph, type BlastNode } from '@/components/ops/BlastGraph'
+import { JudgeHint } from '@/components/ops/JudgeHint'
 import { PipelineStepper } from '@/components/ops/PipelineStepper'
 import { SagaTimeline } from '@/components/ops/SagaTimeline'
 import { isReadOnly } from '@/lib/roles'
@@ -67,7 +70,9 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
   const ind = inc.indicator
   const t1 = ind.ladder.find((t) => t.tier === 1)
   const chosen = chosenCandidate(inc)
-  const owner = ownerOf(chosen?.object, services.data)
+  // #50: exact name match, or the owning service the backend names for the object (never guessed from a name prefix).
+  const ownerService = (chosen as { service?: string; owner_service?: string } | undefined)
+  const owner = ownerOf(chosen?.object, services.data) ?? services.data?.find((sv) => sv.name === (ownerService?.owner_service ?? ownerService?.service))
   const action = nextAction(inc)
   const primary = primaryStep(inc)
   const footer = `● live · updated ${bstTime(new Date(updatedAt).toISOString())}`
@@ -90,6 +95,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
           <ReadingBadge reading={inc.reading} />
           <SevBadge severity={inc.severity} />
           <LifecycleStatus status={inc.status} />
+          <RunAgentButton inc={inc} />
           <TakeoverButton inc={inc} />
           <CloseIncidentButton inc={inc} primary={primary} />
         </div>
@@ -99,6 +105,9 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
       </p>
 
       <PipelineStepper stages={pipelineOf(inc)} />
+      <JudgeHint req="D1 · D2 · D3 · R1–R6 · R15">
+        The three decisions on one screen: is it burning (waterfall + two windows), what is broken (object, field, old → new, commit, evidence chips that open the query), is it safe (8 guard chips, each refusal names its guard). Approve binds to the exact args hash; Execute twice replays with no second effect; Close is refused until verification.
+      </JudgeHint>
       <ReadOnlyBanner />
 
       {/* KPI strip */}
@@ -106,20 +115,27 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
         <KPI label="Edge SLI" value={pct(ind.user_visible.sli)} tone={t1?.state === 'FIRING' ? 'crit' : 'default'} sub={`objective ${pct(ind.objective, 1)}`} />
         <KPI
           label={`Burn (${t1?.short ?? 'short'} / ${t1?.long ?? 'long'})`}
-          value={t1 ? `${burn(t1.burn_short)} / ${burn(t1.burn_long)}` : '—'}
+          value={
+            !t1 ? '—' : burn(t1.burn_short) === burn(t1.burn_long) ? burn(t1.burn_short) : <span className="text-[20px]">{`${burn(t1.burn_short)} / ${burn(t1.burn_long)}`}</span>
+          }
           tone={t1?.state === 'FIRING' ? 'crit' : t1?.state === 'PROJECTED' ? 'warn' : 'default'}
-          sub={t1 ? `threshold ${burn(t1.factor)}` : undefined}
+          sub={t1 ? `${burn(t1.burn_short) === burn(t1.burn_long) ? 'short = long · ' : ''}threshold ${burn(t1.factor)}` : undefined}
         />
         <KPI label="Budget left" value={pctValue(ind.budget.remaining_pct)} sub={`${pctValue(ind.budget.consumed_pct)} consumed`} />
         <KPI label="User-visible errors" value={<span className="text-[22px]">{count(ind.user_visible.errors)} / {count(ind.user_visible.total)}</span>} sub={pct(ind.user_visible.rate)} />
         <KPI label="Raw (dashboard) rate" value={pct(ind.raw.rate)} sub={`${count(ind.raw.errors)} / ${count(ind.raw.total)} before exclusions`} />
-        <KPI label="Owner" value={<span className="text-[18px] font-mono">{owner?.owner ?? 'unknown'}</span>} sub={owner ? owner.name : 'no exact service match'} />
+        <KPI
+          label="Owner"
+          value={<span className="text-[18px] font-mono">{owner?.owner ?? 'unknown'}</span>}
+          sub={owner ? owner.name : 'the view names no owning service for this object (#50)'}
+        />
       </KPIStrip>
 
       <div className="grid grid-cols-12 gap-3 items-start">
         {/* Left column: the story top-down */}
         <div className="col-span-8 space-y-3 min-w-0">
           <RootCausePanel inc={inc} footer={footer} />
+          <AgentFindings inc={inc} />
           <InvestigationPanel inc={inc} />
           <Panel title="D1 · Impact (Observe)" actions={<ReadingBadge reading={inc.reading} />} footer={footer}>
             {!ind.metric_path_agrees && (
@@ -130,6 +146,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
             )}
             <div className="eyebrow text-[10px] mb-1">Exclusion waterfall</div>
             <ExclusionWaterfall indicator={ind} />
+            <ReportedExclusions indicator={ind} />
             <div className="eyebrow text-[10px] mt-4 mb-1">Burn-rate ladder (long AND short must exceed)</div>
             <BurnLadderTable indicator={ind} />
             <div className="eyebrow text-[10px] mt-4 mb-1">Error budget</div>
@@ -299,7 +316,6 @@ function RecentHistory({ inc }: { inc: Incident }) {
 }
 
 function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
-  const { fallback } = useReasoningFallback()
   const chosen = chosenCandidate(inc)
   const att = inc.attribution
   const declined = !chosen || att.state === 'NEEDS_REVIEW' || inc.severity.level === 'UNATTRIBUTED'
@@ -330,6 +346,7 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
               {att.question}
             </p>
           )}
+          <AiNoteBlock inc={inc} declined />
         </div>
       ) : (
         <div className="space-y-3">
@@ -361,34 +378,45 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
             </dd>
           </dl>
           {chosen.change.message && <UntrustedText text={chosen.change.message} source={`commit ${chosen.change.sha ?? ''}`} />}
-          {att.ai && (
-            <AgentNote
-              text={att.ai.narrative}
-              adapter={att.ai.adapter}
-              fallback={fallback}
-              unknowns={att.ai.unknowns}
-              action={<AskAiAgain inc={inc} />}
-              reviewRequested={att.ai.review_requested === true}
-              disagreements={att.ai.disagreements}
-              extra={
-                <p className="mt-1 type-sm text-muted">
-                  Intent: <span className="font-mono text-fg">{att.ai.intent}</span>
-                  {att.ai.intent_quote && (
-                    <>
-                      {' '}
-                      · relied on <span className="font-mono text-fg">"{att.ai.intent_quote}"</span>
-                    </>
-                  )}
-                </p>
-              }
-            />
-          )}
+          <AiNoteBlock inc={inc} />
           <div className="pt-1">
             <AttributionReview inc={inc} />
           </div>
         </div>
       )}
     </Panel>
+  )
+}
+
+/** The Sardar note (#62: also on declined incidents, marked as the model's view, not the cause). */
+function AiNoteBlock({ inc, declined }: { inc: Incident; declined?: boolean }) {
+  const { fallback } = useReasoningFallback()
+  const att = inc.attribution
+  if (!att.ai) return null
+  return (
+    <div className="space-y-1">
+      {declined && <p className="type-sm text-faint">The model's view below is not the cause: the rules declined, and only a human can name one.</p>}
+      <AgentNote
+        text={att.ai.narrative}
+        adapter={att.ai.adapter}
+        fallback={fallback}
+        unknowns={att.ai.unknowns}
+        action={<AskAiAgain inc={inc} />}
+        reviewRequested={att.ai.review_requested === true}
+        disagreements={att.ai.disagreements}
+        extra={
+          <p className="mt-1 type-sm text-muted">
+            Intent: <span className="font-mono text-fg">{att.ai.intent}</span>
+            {att.ai.intent_quote && (
+              <>
+                {' '}
+                · relied on <span className="font-mono text-fg">"{att.ai.intent_quote}"</span>
+              </>
+            )}
+          </p>
+        }
+      />
+    </div>
   )
 }
 

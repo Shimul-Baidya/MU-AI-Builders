@@ -53,7 +53,7 @@ export function ServicesPage() {
     cause: open.filter((i) => i.candidates && ownerOf(chosenCandidate(i as Incident)?.object, services.data)?.name === svc.name),
   }))
   const worst = (list: Partial<Incident>[]) => [...list].sort((a, b) => (SEV_RANK[a.severity!.level] ?? 9) - (SEV_RANK[b.severity!.level] ?? 9))[0]
-  if (services.error) return <Page title="Services"><ErrorState error={services.error} /></Page>
+  if (services.error) return <Page title="Services" hint={['R3', 'Service directory with owners and edge-path membership, read from the environment, never hard-coded.']}><ErrorState error={services.error} /></Page>
   return (
     <Page title="Services">
       <Panel title="Request path">

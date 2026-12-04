@@ -183,7 +183,7 @@ const AGENT_ACTORS = new Set(['sardar', 'agent', 'auto-agent'])
  * Normalise one audit event. The API stores `{seq, stream_id, type, payload, actor, role, ts}`;
  * the UI reads reason / before / after from the payload when they are not top-level.
  */
-function toEvent(raw: unknown, i: number): HistoryEvent {
+export function toEvent(raw: unknown, i: number): HistoryEvent {
   const r = (raw ?? {}) as Record<string, unknown>
   const p = (r.payload && typeof r.payload === 'object' ? r.payload : {}) as Record<string, unknown>
   const actor = (r.actor as string | undefined) ?? undefined
@@ -209,10 +209,15 @@ function toEvent(raw: unknown, i: number): HistoryEvent {
   }
 }
 
+/** GET /history/{id}, normalised. Shared by useHistory and the Learn page (same query key, same shape). */
+export async function fetchHistory(entityId: string) {
+  return unwrapList<unknown>(await api.get(`/history/${encodeURIComponent(entityId)}`)).map(toEvent)
+}
+
 export function useHistory(entityId: string | undefined, opts?: { refetchInterval?: number }) {
   return useQuery({
     queryKey: qk.history(entityId ?? ''),
-    queryFn: async () => unwrapList<unknown>(await api.get(`/history/${encodeURIComponent(entityId!)}`)).map(toEvent),
+    queryFn: () => fetchHistory(entityId!),
     enabled: !!entityId,
     refetchInterval: opts?.refetchInterval ?? 2000,
   })
@@ -252,6 +257,8 @@ export function useExplain(id: string) {
     },
   })
 }
+export const useRunAgent = (id: string) =>
+  useIncidentCommand<{ adapter: string; actor: string; role: string }, { run_id?: string; status?: string }>(id, '/agent/run')
 export const useTakeover = (id: string) => useIncidentCommand<TakeoverRequest, unknown>(id, '/agent/takeover')
 
 /** GET /incidents/{id}/trajectory. A 404 NOT_IMPLEMENTED (endpoint not on the backend yet) is not retried. */
@@ -261,6 +268,6 @@ export function useTrajectory(id: string | undefined) {
     queryFn: async () => unwrapList<TrajectoryStep>(await api.get(`/incidents/${encodeURIComponent(id!)}/trajectory`)),
     enabled: !!id,
     retry: false,
-    refetchInterval: (q) => (q.state.error ? false : 5000),
+    refetchInterval: (q) => (q.state.error ? false : 1500),
   })
 }
