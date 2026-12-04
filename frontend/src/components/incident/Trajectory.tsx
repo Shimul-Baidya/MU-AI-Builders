@@ -117,10 +117,10 @@ function StepRow({ step: s, active }: { step: TrajectoryStep; active: boolean })
         <StatusChip tone={s.kind === 'human' ? 'human' : 'neutral'} icon={null} dashed={s.kind === 'model'}>
           {s.kind}
         </StatusChip>
-        {s.role && <StatusChip tone="neutral" icon={null}>{s.role}</StatusChip>}
+        {s.role && <StatusChip tone="neutral" icon={null}>{String(s.role)}</StatusChip>}
         <span className="font-mono text-fg">{s.tool}</span>
-        {s.skill && <span className="font-mono text-[11px] text-agent" title="runbook (skills/*/SKILL.md)">skill:{s.skill}</span>}
-        {(s.adapter || s.model) && <span className="font-mono text-[11px] text-faint">{[s.adapter, s.model].filter(Boolean).join(' · ')}</span>}
+        {s.skill && <span className="font-mono text-[11px] text-agent" title="runbook (skills/*/SKILL.md)">skill:{typeof s.skill === 'object' ? String((s.skill as { name?: unknown }).name) : s.skill}</span>}
+        {(s.adapter || s.model) && <span className="font-mono text-[11px] text-faint">{[s.adapter, s.model].filter(Boolean).map(String).join(' · ')}</span>}
         {s.args && Object.keys(s.args).length > 0 && <span className="font-mono text-faint truncate">{JSON.stringify(s.args)}</span>}
         <span className="ml-auto font-mono text-faint shrink-0">
           {bstTime(s.ts)}
@@ -128,13 +128,13 @@ function StepRow({ step: s, active }: { step: TrajectoryStep; active: boolean })
           {s.tokens != null && ` · ${s.tokens} tok`}
         </span>
       </div>
-      {!active && s.summary && <div className="pl-7 text-muted truncate">{s.summary}</div>}
+      {!active && s.summary && <div className="pl-7 text-muted truncate">{String(s.summary)}</div>}
       {active && (
         <div className="mt-1 pl-7 space-y-1">
           {(s.summary || s.result) && (
             <div>
               <span className="text-muted">{s.summary ? 'summary ' : 'result '}</span>
-              <span className="font-mono text-fg">{s.summary ?? s.result}</span>
+              <span className="font-mono text-fg">{String(s.summary ?? s.result)}</span>
             </div>
           )}
           {s.evidence && s.evidence.length > 0 && (
