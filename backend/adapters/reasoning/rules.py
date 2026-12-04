@@ -9,23 +9,25 @@ from __future__ import annotations
 
 import re
 
+# Intent vocabulary is MASTER_PLAN §5 item 9: mistake | deliberate_mitigation | ambiguous.
+# First match wins. "hotfix" without an EMERGENCY- change number is a hint, not a verified
+# mitigation (statement §7), so it stays ambiguous: the LLM prompt carries the same rule.
 INTENT_RULES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"^EMERGENCY-", re.I), "deliberate emergency change by a human"),
-    (re.compile(r"\b(cap|tighten|limit|reduce|lower|throttle)\b", re.I), "deliberately reduce a limit"),
-    (re.compile(r"\b(raise|increase|restore|bump)\b", re.I), "raise or restore a limit"),
-    (re.compile(r"\b(rollout|canary)\b", re.I), "progressive rollout of a new version"),
-    (re.compile(r"\bretr(y|ies)\b", re.I), "add retries for resilience"),
-    (re.compile(r"\b(revert|rollback|roll back)\b", re.I), "undo an earlier change"),
+    (re.compile(r"^EMERGENCY-\d+", re.I), "deliberate_mitigation"),
+    (re.compile(r"\b(typo|mistake|accident(al(ly)?)?|oops|unintended|wrong value)\b", re.I), "mistake"),
+    (re.compile(r"\bhot-?fix\b", re.I), "ambiguous"),
 ]
 
 
-def commit_intent(message: str | None) -> str | None:
+def commit_intent(message: str | None) -> tuple[str | None, str | None]:
+    """(intent, the words relied on). No matching words -> ambiguous: never guess a motive."""
     if not message:
-        return None
+        return None, None
     for pattern, intent in INTENT_RULES:
-        if pattern.search(message):
-            return intent
-    return "unclear from the message"
+        m = pattern.search(message)
+        if m:
+            return intent, m.group(0)
+    return "ambiguous", None
 
 
 class RulesReasoner:
@@ -56,8 +58,11 @@ class RulesReasoner:
                      f"{what}{who}{also}.")
         if facts.get("distinguishing_metric"):
             narrative += f" The distinguishing signal is {facts['distinguishing_metric']}."
-        intent = commit_intent(message)
-        if message and intent == "unclear from the message":
-            unknowns.append("the commit message does not state why the value changed")
-        return {"adapter": self.name, "intent": intent, "intent_quote": message, "narrative": narrative,
-                "unknowns": unknowns}
+        intent, words = commit_intent(message)
+        if intent == "ambiguous":
+            unknowns.append(f"whether the change was a deliberate mitigation: the message says {words!r} but carries "
+                            "no EMERGENCY- change number" if words else
+                            "why the value changed: the commit message does not say")
+        quote = message.splitlines()[0] if message else None
+        return {"adapter": self.name, "intent": intent, "intent_quote": quote, "intent_words": words,
+                "narrative": narrative, "unknowns": unknowns}

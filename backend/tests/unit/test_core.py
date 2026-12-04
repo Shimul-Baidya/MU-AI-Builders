@@ -80,7 +80,7 @@ def test_objective_is_config_not_constant():
 
 def test_corrected_reading_projects_the_page():
     tier1 = view("A", "corrected")["indicator"]["ladder"][0]
-    assert tier1["state"] == "NOT_FIRING"
+    assert tier1["state"] == "PROJECTED"  # not firing yet; the UI shows the projected page time
     assert tier1["projected_fire_at"].startswith("2026-12-03T02:06:05")
 
 

@@ -32,7 +32,7 @@ class TierResult:
     action: str
     burn_long: float | None
     burn_short: float | None
-    state: str  # FIRING | NOT_FIRING | INSUFFICIENT_DATA
+    state: str  # FIRING | PROJECTED (not firing yet, pages at projected_fire_at) | NOT_FIRING | INSUFFICIENT_DATA
     projected_fire_at: datetime | None
     assumption: str
 
@@ -78,6 +78,7 @@ def evaluate(ladder: list[dict], errors: int, total: int, window_start: datetime
             needed = factor * (1.0 - objective) * total * long_s / window_s
             projected = window_start + timedelta(seconds=needed / (errors / window_s))
         out.append(TierResult(**common, burn_long=b_long, burn_short=b_short,
-                              state="FIRING" if firing else "NOT_FIRING", projected_fire_at=projected,
+                              state="FIRING" if firing else "PROJECTED" if projected else "NOT_FIRING",
+                              projected_fire_at=projected,
                               assumption="clean prior at the same request rate (Section 17 item 5)"))
     return out

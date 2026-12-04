@@ -24,8 +24,11 @@ Environment variables (all optional): `DB_PATH` or `DATABASE_URL=sqlite:///...` 
 tools/judge_check.sh 7                             # new seed + renamed ids/SHAs/letters + shuffled records
 ```
 
-`judge_check.sh` is expected to fail only `test_fixture_contract::test_ground_truth_present` (the case file pins
-the original SHA, which the script renames on purpose). Every product check must pass.
+`judge_check.sh` is expected to fail `test_fixture_contract::test_ground_truth_present` (the case file pins
+the original SHA, which the script renames on purpose). Every Part I product check must pass.
+
+`tests/acceptance/test_part2.py` (Sher, T3-SH1) was written before the Part II features: today 2 pass, 3 skip and
+8 fail (I, J, K, L, M, Q). Those 8 are the CP2/CP3 backlog, not regressions; they turn green as T2-S4 and T3-S1..S4 land.
 
 ## The chain (`core/pipeline.py`, Pipes and Filters)
 
