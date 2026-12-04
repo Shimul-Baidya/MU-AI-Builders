@@ -119,6 +119,7 @@ export function SloLabPage() {
 
   return (
     <Page
+      hint={['R8', '72 h of 1-minute counters: the scrape gap shows as no data (never as good), the counter reset is marked, merchant M-1007 fails inside a healthy aggregate, the payout route is held by the low-traffic guard, and latency-queueing shows latency burning before the first 503. Toggle Occurrences/Timeslices; export Prometheus rules or OpenSLO.']}
       title="SLO Lab · 72 h"
       actions={
         <>

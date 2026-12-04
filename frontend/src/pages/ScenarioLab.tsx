@@ -80,7 +80,7 @@ export function ScenarioLabPage() {
   }
 
   return (
-    <Page title="Scenario Lab">
+    <Page title="Scenario Lab" hint={['R6 · rephrase check', 'Change a commit message before injecting (e.g. prefix EMERGENCY-) and the decision changes: logic reads content, never IDs. Injecting the same fixture again is deduplicated.']}>
       <div className="grid grid-cols-12 gap-3 items-start">
         <Panel title="Replay" className="col-span-5">
           <div className="space-y-3">

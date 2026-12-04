@@ -25,6 +25,7 @@ import { AutonomyLine } from '@/components/incident/AutonomyLine'
 import { TrajectoryPanel } from '@/components/incident/Trajectory'
 import { CloseIncidentButton, VerificationPanel } from '@/components/incident/Verification'
 import { BlastGraph, type BlastNode } from '@/components/ops/BlastGraph'
+import { JudgeHint } from '@/components/ops/JudgeHint'
 import { PipelineStepper } from '@/components/ops/PipelineStepper'
 import { SagaTimeline } from '@/components/ops/SagaTimeline'
 import { isReadOnly } from '@/lib/roles'
@@ -101,6 +102,9 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
       </p>
 
       <PipelineStepper stages={pipelineOf(inc)} />
+      <JudgeHint req="D1 · D2 · D3 · R1–R6 · R15">
+        The three decisions on one screen: is it burning (waterfall + two windows), what is broken (object, field, old → new, commit, evidence chips that open the query), is it safe (8 guard chips, each refusal names its guard). Approve binds to the exact args hash; Execute twice replays with no second effect; Close is refused until verification.
+      </JudgeHint>
       <ReadOnlyBanner />
 
       {/* KPI strip */}

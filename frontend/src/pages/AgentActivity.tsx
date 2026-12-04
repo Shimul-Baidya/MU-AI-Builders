@@ -75,7 +75,7 @@ export function AgentActivityPage() {
     })
 
   return (
-    <Page title="Agent Activity">
+    <Page title="Agent Activity" hint={['R15 · R16', 'Replay any incident’s trajectory step by step; raise the level and watch the same action go from held (L1) to needs approval (L2) to agent runs it (L3); press the kill switch and everything drops to L0; Take over stops the agent at its next step.']}>
       <KPIStrip className="grid-cols-2 md:grid-cols-6">
         <KPI label="Autonomy" value={killSwitch ? 'L0' : autonomy} tone={killSwitch ? 'crit' : 'default'} sub={killSwitch ? 'kill switch on' : 'global level (POST /autonomy)'} />
         <KPI label="Open incidents" value={list.filter((i) => !['RESOLVED', 'CLOSED'].includes(i.status)).length} sub={`${list.length} stored`} />

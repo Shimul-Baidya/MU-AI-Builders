@@ -31,7 +31,7 @@ export function ChangesPage() {
   }, [revs.data, q])
   const incs = (incidents.data ?? []) as Partial<Incident>[]
   return (
-    <Page title="Changes">
+    <Page title="Changes" hint={['R10', 'Every recorded configuration change with its source, commit and author, and the incident whose attribution names it.']}>
       <Panel
         title={`${rows.length} change events · git, GitOps, k8s audit, flags`}
         bodyClassName="p-0"

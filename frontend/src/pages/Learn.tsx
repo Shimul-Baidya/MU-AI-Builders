@@ -59,7 +59,7 @@ export function LearnPage() {
   const pirInc = list.find((i) => i.id === (pirId ?? list[0]?.id))
 
   return (
-    <Page title="Learn">
+    <Page title="Learn" hint={['R14', 'Calibration from stored decisions (precision, correct abstention, evidence-path validity), every operator correction with its scope key, and a post-incident review exported as markdown.']}>
       <Panel
         title="Calibration"
         actions={
