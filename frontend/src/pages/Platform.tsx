@@ -55,7 +55,15 @@ export function PlatformPage() {
                     <Tr key={action}>
                       <Td mono>{action}</Td>
                       <Td mono>{lvl}</Td>
-                      <Td>{allowed ? <StatusChip tone="ok">auto</StatusChip> : <StatusChip tone="human">held</StatusChip>}</Td>
+                      <Td>
+                        {!allowed ? (
+                          <StatusChip tone="human">held</StatusChip>
+                        ) : autonomy === 'L3' ? (
+                          <StatusChip tone="ok">agent runs it</StatusChip>
+                        ) : (
+                          <StatusChip tone="neutral">needs approval</StatusChip>
+                        )}
+                      </Td>
                     </Tr>
                   )
                 })}
