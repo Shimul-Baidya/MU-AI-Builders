@@ -14,7 +14,7 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SCHEMA = """
@@ -77,6 +77,9 @@ class SqliteStore:
         self._local = threading.local()
         with self._conn() as c:
             c.executescript(SCHEMA)
+            cols = {r["name"] for r in c.execute("PRAGMA table_info(outbox)")}
+            if "claimed_ts" not in cols:  # databases created before the worker lease existed
+                c.execute("ALTER TABLE outbox ADD COLUMN claimed_ts TEXT")
 
     def _conn(self) -> sqlite3.Connection:
         conn = getattr(self._local, "conn", None)
@@ -168,23 +171,44 @@ class SqliteStore:
                                    (incident_id, topic, json.dumps(payload, default=str), now_utc()))
         return int(cur.lastrowid)
 
-    def outbox_claim(self, worker: str, limit: int = 10) -> list[dict]:
+    def outbox_claim(self, worker: str, limit: int = 10, lease_seconds: float = 30.0) -> list[dict]:
+        """Claim undispatched messages. A claim older than the lease belongs to a worker that died: take it over."""
+        now = datetime.now(timezone.utc)
+        expired = (now - timedelta(seconds=lease_seconds)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         with self.transaction() as c:
-            rows = list(c.execute("SELECT * FROM outbox WHERE dispatched_ts IS NULL AND claimed_by IS NULL "
-                                  "ORDER BY id LIMIT ?", (limit,)))
+            rows = list(c.execute("SELECT * FROM outbox WHERE dispatched_ts IS NULL AND (claimed_by IS NULL OR "
+                                  "claimed_ts IS NULL OR claimed_ts < ?) ORDER BY id LIMIT ?", (expired, limit)))
             for r in rows:
-                c.execute("UPDATE outbox SET claimed_by=?, attempts=attempts+1 WHERE id=?", (worker, r["id"]))
-        return [{"id": r["id"], "incident_id": r["incident_id"], "topic": r["topic"],
-                 "payload": json.loads(r["payload"])} for r in rows]
+                c.execute("UPDATE outbox SET claimed_by=?, claimed_ts=?, attempts=attempts+1 WHERE id=?",
+                          (worker, now_utc(), r["id"]))
+        return [{"id": r["id"], "incident_id": r["incident_id"], "topic": r["topic"], "attempts": r["attempts"] + 1,
+                 "taken_over_from": r["claimed_by"], "payload": json.loads(r["payload"])} for r in rows]
 
     def outbox_done(self, oid: int, error: str | None = None) -> None:
         if error:
-            self._conn().execute("UPDATE outbox SET claimed_by=NULL, last_error=? WHERE id=?", (error, oid))
+            self._conn().execute("UPDATE outbox SET claimed_by=NULL, claimed_ts=NULL, last_error=? WHERE id=?",
+                                 (error, oid))
         else:
             self._conn().execute("UPDATE outbox SET dispatched_ts=? WHERE id=?", (now_utc(), oid))
 
     def outbox_pending(self) -> int:
         return self._conn().execute("SELECT COUNT(*) FROM outbox WHERE dispatched_ts IS NULL").fetchone()[0]
+
+    def outbox_stats(self) -> dict:
+        """Queue depth and age for the dashboard and the 'worker stalled / queue too old' alert."""
+        c = self._conn()
+        pending, oldest, claimed = c.execute(
+            "SELECT COUNT(*), MIN(created_ts), SUM(claimed_by IS NOT NULL) FROM outbox WHERE dispatched_ts IS NULL"
+        ).fetchone()
+        done, failed_attempts = c.execute(
+            "SELECT SUM(dispatched_ts IS NOT NULL), SUM(last_error IS NOT NULL) FROM outbox").fetchone()
+        return {"pending": pending, "claimed": claimed or 0, "oldest_created_ts": oldest,
+                "dispatched": done or 0, "with_errors": failed_attempts or 0}
+
+    def count_events(self, types: tuple[str, ...]) -> dict[str, int]:
+        q = f"SELECT type, COUNT(*) FROM events WHERE type IN ({','.join('?' * len(types))}) GROUP BY type"
+        counts = dict(self._conn().execute(q, types).fetchall())
+        return {t: counts.get(t, 0) for t in types}
 
     # simulated cluster state ----------------------------------------------------------------
     def sim_get(self, incident_id: str, object_ref: str, field: str) -> str | None:
