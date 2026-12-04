@@ -231,12 +231,18 @@ export interface ApiErrorBody {
   detail?: unknown
 }
 
-/** /config/slo shape is owned by the backend; the UI edits known keys and preserves the rest. */
+/** /config/slo mirrors config/slo.yaml (owned by backend). The UI edits known keys and preserves the rest. */
 export interface SloConfig {
-  objective?: number
-  window_days?: number
   reading?: Reading
-  exclusions?: { id: string; enabled?: boolean; [k: string]: unknown }[]
-  ladder?: { long: string; short: string; factor: number; [k: string]: unknown }[]
+  defaults?: {
+    objective?: number
+    window_days?: number
+    budgeting_method?: string
+    measured_at?: string
+    [k: string]: unknown
+  }
+  services?: Record<string, { objective?: number; [k: string]: unknown }>
+  exclusions?: { id: string; enabled?: boolean; match?: Record<string, unknown>; [k: string]: unknown }[]
+  burn_rate_ladder?: { tier?: number; long: string; short: string; factor: number; action?: string; [k: string]: unknown }[]
   [k: string]: unknown
 }

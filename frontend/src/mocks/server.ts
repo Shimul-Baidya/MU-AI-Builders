@@ -20,26 +20,29 @@ const SERVICES: Service[] = [
   { name: 'notification-service', owner: 'TEAM-PLATFORM', edge_path: false },
 ]
 
+// Mirrors config/slo.yaml (T0-1) so the mock and the real PUT /config/slo take the same body.
 const DEFAULT_CONFIG: SloConfig = {
-  objective: 0.999,
-  window_days: 30,
-  request_rate_rps: 100,
   reading: 'part1',
+  defaults: { objective: 0.999, window_days: 30, budgeting_method: 'occurrences', measured_at: 'gateway-edge' },
+  services: {},
   exclusions: [
-    { id: 'canary-route', enabled: true, match: 'is_canary' },
-    { id: 'mesh-local-rate-limit', enabled: true, match: 'mesh_rejected' },
-    { id: 'retried-attempt', enabled: true, match: 'attempt_number > 1' },
+    { id: 'canary-route', enabled: true, match: { is_canary: true } },
+    { id: 'mesh-local-rate-limit', enabled: true, match: { mesh_rejected: true } },
+    { id: 'retried-attempt', enabled: true, match: { attempt_number_gt: 1 } },
   ],
-  ladder: [
-    { long: '1h', short: '5m', factor: 14.4 },
-    { long: '6h', short: '30m', factor: 6 },
-    { long: '1d', short: '2h', factor: 3 },
-    { long: '3d', short: '6h', factor: 1 },
+  burn_rate_ladder: [
+    { tier: 1, long: '1h', short: '5m', factor: 14.4, action: 'page' },
+    { tier: 2, long: '6h', short: '30m', factor: 6, action: 'page' },
+    { tier: 3, long: '1d', short: '2h', factor: 3, action: 'page' },
+    { tier: 4, long: '3d', short: '6h', factor: 1, action: 'page' },
   ],
 }
 
+/** Request rate comes from the fixture context (statement: steady 100 rps), not from slo.yaml. */
+const FIXTURE_RPS = 100
+
 // Persist mock state across reloads (sessionStorage) so the mock behaves like a stored backend.
-const STORE_KEY = 'chabagan.mock.v1'
+const STORE_KEY = 'chabagan.mock.v2'
 interface Persisted {
   config: SloConfig
   injected: string[]
@@ -98,10 +101,10 @@ function seconds(w: string): number {
 /** §5.1 recompute: burn = rate / (1 - objective); ladder by reading; budget from window. */
 function recompute(stored: Incident): Incident {
   const cfg = state.config
-  const objective = cfg.objective ?? 0.999
+  const objective = cfg.defaults?.objective ?? 0.999
   const reading = cfg.reading ?? 'part1'
-  const rps = (cfg.request_rate_rps as number | undefined) ?? 100
-  const windowDays = cfg.window_days ?? 30
+  const rps = FIXTURE_RPS
+  const windowDays = cfg.defaults?.window_days ?? 30
   const inc = structuredClone(stored)
   const ind = inc.indicator
   const uv = ind.user_visible
@@ -111,8 +114,8 @@ function recompute(stored: Incident): Incident {
   const singleBurn = uv.rate / allowedRate
   const onset = new Date(new Date(inc.decision_time).getTime() - fixtureSeconds * 1000)
 
-  const ladder: LadderTier[] = (cfg.ladder ?? []).map((t, i) => {
-    const tier = i + 1
+  const ladder: LadderTier[] = (cfg.burn_rate_ladder ?? []).map((t, i) => {
+    const tier = t.tier ?? i + 1
     const base = { tier, long: t.long, short: t.short, factor: t.factor, projected_fire_at: null }
     if (reading === 'part1') {
       if (tier === 1) {
@@ -183,8 +186,9 @@ export async function mockFetch(method: string, rawPath: string, body?: unknown)
     if (method === 'GET') return { status: 200, json: state.config }
     if (method === 'PUT') {
       const next = body as SloConfig
-      if (typeof next?.objective !== 'number' || next.objective <= 0 || next.objective >= 1)
-        return err(422, 'VALIDATION_ERROR', 'objective must be a number between 0 and 1', { field: 'objective' })
+      const o = next?.defaults?.objective
+      if (typeof o !== 'number' || o <= 0 || o >= 1)
+        return err(422, 'VALIDATION_ERROR', 'defaults.objective must be a number between 0 and 1', { field: 'defaults.objective' })
       state.config = structuredClone(next)
       save()
       return { status: 200, json: state.config }
