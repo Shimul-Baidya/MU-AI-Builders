@@ -13,6 +13,7 @@ import json
 import os
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,6 +38,20 @@ CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
     BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS observations_no_update BEFORE UPDATE ON observation_sets
     BEGIN SELECT RAISE(ABORT, 'observations are immutable'); END;
+CREATE TABLE IF NOT EXISTS idempotency (
+    key TEXT PRIMARY KEY, incident_id TEXT NOT NULL, request_hash TEXT NOT NULL, result TEXT NOT NULL,
+    first_ts TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL, topic TEXT NOT NULL, payload TEXT NOT NULL,
+    created_ts TEXT NOT NULL, claimed_by TEXT, dispatched_ts TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT
+);
+CREATE TABLE IF NOT EXISTS sim_objects (
+    incident_id TEXT NOT NULL, object_ref TEXT NOT NULL, field TEXT NOT NULL, value TEXT,
+    version INTEGER NOT NULL, updated_ts TEXT NOT NULL, PRIMARY KEY (incident_id, object_ref, field)
+);
+CREATE TABLE IF NOT EXISTS heartbeat (component TEXT PRIMARY KEY, ts TEXT NOT NULL);
 """
 
 
@@ -121,3 +136,81 @@ class SqliteStore:
         rows = self._conn().execute("SELECT * FROM events WHERE stream_id=? ORDER BY seq", (stream_id,))
         return [{"seq": r["seq"], "stream_id": r["stream_id"], "type": r["type"], "payload": json.loads(r["payload"]),
                  "actor": r["actor"], "role": r["role"], "ts": r["ts"]} for r in rows]
+
+    # transactions ---------------------------------------------------------------------------
+    @contextmanager
+    def transaction(self):
+        """One atomic unit (BEGIN IMMEDIATE): the state change, its events and its outbox row commit together."""
+        c = self._conn()
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            yield c
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+        c.execute("COMMIT")
+
+    # idempotency ------------------------------------------------------------------------------
+    def idem_get(self, key: str) -> dict | None:
+        row = self._conn().execute("SELECT * FROM idempotency WHERE key=?", (key,)).fetchone()
+        return None if row is None else {"incident_id": row["incident_id"], "request_hash": row["request_hash"],
+                                         "result": json.loads(row["result"]), "first_ts": row["first_ts"]}
+
+    def idem_claim(self, key: str, incident_id: str, request_hash: str, result: dict) -> bool:
+        """INSERT OR IGNORE decides the winner of two simultaneous submissions: True = this one won."""
+        cur = self._conn().execute("INSERT OR IGNORE INTO idempotency VALUES (?,?,?,?,?)",
+                                   (key, incident_id, request_hash, json.dumps(result, default=str), now_utc()))
+        return cur.rowcount == 1
+
+    # outbox -----------------------------------------------------------------------------------
+    def outbox_add(self, incident_id: str, topic: str, payload: dict) -> int:
+        cur = self._conn().execute("INSERT INTO outbox (incident_id, topic, payload, created_ts) VALUES (?,?,?,?)",
+                                   (incident_id, topic, json.dumps(payload, default=str), now_utc()))
+        return int(cur.lastrowid)
+
+    def outbox_claim(self, worker: str, limit: int = 10) -> list[dict]:
+        with self.transaction() as c:
+            rows = list(c.execute("SELECT * FROM outbox WHERE dispatched_ts IS NULL AND claimed_by IS NULL "
+                                  "ORDER BY id LIMIT ?", (limit,)))
+            for r in rows:
+                c.execute("UPDATE outbox SET claimed_by=?, attempts=attempts+1 WHERE id=?", (worker, r["id"]))
+        return [{"id": r["id"], "incident_id": r["incident_id"], "topic": r["topic"],
+                 "payload": json.loads(r["payload"])} for r in rows]
+
+    def outbox_done(self, oid: int, error: str | None = None) -> None:
+        if error:
+            self._conn().execute("UPDATE outbox SET claimed_by=NULL, last_error=? WHERE id=?", (error, oid))
+        else:
+            self._conn().execute("UPDATE outbox SET dispatched_ts=? WHERE id=?", (now_utc(), oid))
+
+    def outbox_pending(self) -> int:
+        return self._conn().execute("SELECT COUNT(*) FROM outbox WHERE dispatched_ts IS NULL").fetchone()[0]
+
+    # simulated cluster state ----------------------------------------------------------------
+    def sim_get(self, incident_id: str, object_ref: str, field: str) -> str | None:
+        row = self._conn().execute("SELECT value FROM sim_objects WHERE incident_id=? AND object_ref=? AND field=?",
+                                   (incident_id, object_ref, field)).fetchone()
+        return None if row is None else row["value"]
+
+    def sim_all(self, incident_id: str) -> list[dict]:
+        return [dict(r) for r in self._conn().execute(
+            "SELECT object_ref, field, value, version, updated_ts FROM sim_objects WHERE incident_id=? "
+            "ORDER BY object_ref, field", (incident_id,))]
+
+    def sim_set(self, incident_id: str, object_ref: str, field: str, value: str | None, seed: bool = False) -> None:
+        if seed:
+            self._conn().execute("INSERT OR IGNORE INTO sim_objects VALUES (?,?,?,?,0,?)",
+                                 (incident_id, object_ref, field, value, now_utc()))
+            return
+        self._conn().execute(
+            "INSERT INTO sim_objects VALUES (?,?,?,?,1,?) ON CONFLICT(incident_id, object_ref, field) "
+            "DO UPDATE SET value=excluded.value, version=version+1, updated_ts=excluded.updated_ts",
+            (incident_id, object_ref, field, value, now_utc()))
+
+    # liveness ---------------------------------------------------------------------------------
+    def beat(self, component: str) -> None:
+        self._conn().execute("INSERT INTO heartbeat VALUES (?,?) ON CONFLICT(component) DO UPDATE SET ts=excluded.ts",
+                             (component, now_utc()))
+
+    def heartbeats(self) -> dict[str, str]:
+        return {r["component"]: r["ts"] for r in self._conn().execute("SELECT * FROM heartbeat")}
