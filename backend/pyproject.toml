@@ -23,7 +23,7 @@ testpaths = ["tests"]
 pythonpath = ["."]         # lets tests import core, adapters, app, worker from backend/
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
