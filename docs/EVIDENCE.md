@@ -45,12 +45,13 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-08 | §19 hexagonal boundary | The architecture test fails when the core imports a framework | implemented | 19:48, 4 Dec, `d038d3f` |
 | EV-09 | §15 deliverable 12 (README) | The README's quick start brings the app up from a fresh clone | measured (Windows only; the teammate test on another laptop is at 06:30) | 20:20, 4 Dec, `9e5f3ab` |
 | EV-10 | R4–R6, R12 | The decision chain (approve, execute, replay, verify, close) works through the API and the UI, against a simulated cluster | simulated | 20:50, 4 Dec, `cae535a` (`backend`) + `c129da1` (`frontend`) |
+| EV-11 | R1–R6, R12 | Everything above still passes on merged `main` after PRs #55 and #56 (chain, UI, Gemini AI step) | simulated | 22:40, 4 Dec, `e90d9c0` |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R4 | Recovery ladder with safety classification | EV-03, EV-10: F held, G refused (Git path offered), H escalated | simulated | 20:50, 4 Dec, `cae535a` |
-| R5 | Idempotent, reversible, audited execution | EV-10: same key twice and at once gives one effect and two records, also after a restart. Undo not exercised | simulated | 20:50, 4 Dec, `cae535a` |
-| R6 | Full chain under injected failure; close only when verified | EV-10: approve, execute, verify, close on A and G; closing before verification refused. Gap: #54 | simulated | 20:50, 4 Dec, `cae535a` |
+| R5 | Idempotent, reversible, audited execution | EV-10, EV-11: same key twice and at once gives one effect and two records, also after a restart. Undo not exercised | simulated | 22:40, 4 Dec, `e90d9c0` |
+| R6 | Full chain under injected failure; close only when verified | EV-10, EV-11: approve, execute, verify, close on A and G; closing before verification refused. Gap: #54 | simulated | 22:40, 4 Dec, `e90d9c0` |
 | R7 | OpenTelemetry Collector ingest | | not tested | |
 | R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | | not tested | |
 | R9 | Evidence by query; joins; query budget | | not tested | |
@@ -59,8 +60,8 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | R12 | Cause removed vs symptom resolved | EV-10: recorded separately (A resolved; B cause removed, symptom persists). Scenario M not built | simulated | 20:50, 4 Dec, `cae535a` |
 | R13 | Self-telemetry, own SLO, dead-man's switch, alerts | | not tested | |
 | R14 | Calibration, post-incident review, corrections reuse | | not tested | |
-| R15 | Bounded agent loop, human in the loop | | not tested | |
-| R16 | Guardrails (output, tool, policy, budget), injection | | not tested | |
+| R15 | Bounded agent loop, human in the loop | Human checkpoints (approve, close, kill switch, autonomy) work (EV-10, EV-11); the agent loop and trajectory are not built in the backend | not tested | 22:40, 4 Dec, `e90d9c0` |
+| R16 | Guardrails (output, tool, policy, budget), injection | An output guardrail and an injection detector exist for the AI step (Shimul's unit tests). Q and R are not run through the API yet | not tested | 22:40, 4 Dec, `e90d9c0` |
 | R17 | Two API instances behind nginx; health and readiness | | not tested | |
 
 ## Entries
@@ -215,4 +216,24 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - Recovery is computed, not measured: the failures the chosen cause explains are removed from the same observations.
   - R5 undo and R11 compensations are not exercised; no real Git or GitOps controller.
   - Scenario M and the 72 h advanced fixtures are not covered.
+
+### EV-11 · Regression run on merged `main` (checkpoint 2 code)
+- **Requirement:** R1–R6, R12 (no new behaviour; checks that the CP2 merge broke nothing).
+- **Label:** simulated, as EV-10.
+- **Environment:** Windows 11, Python 3.11.9, pytest 9.2.0; a separate checkout of `main` @ `e90d9c0` (PR #56 backend: chain, simulated cluster, Gemini AI step; PR #55 frontend). No `.env`, so the AI step answered from the rules adapter, labelled as the fallback.
+- **Steps:**
+  - `ruff check .`;
+  - `pytest -q`;
+  - `pytest tests/acceptance/test_part1.py -q`;
+  - `STRICT_ACCEPTANCE=1 pytest tests/acceptance/test_chain.py tests/acceptance/test_agentic.py -q`;
+  - `scripts/new_seed_check.sh 7`.
+- **Observed (21:40–22:35, 4 Dec; the laptop was under load, so runs were slow):**
+  - ruff: clean.
+  - Full suite: **348 passed, 36 skipped, 1 expected failure** (#51).
+  - Part I: 164 passed, 5 not applicable.
+  - Chain and agentic, strict: 17 passed, 1 expected failure.
+  - Seed 7: 296 passed, 36 skipped, 1 expected failure: **PASS**.
+- **Limitations:**
+  - The live Gemini call was not exercised here (no key on this laptop). Shimul reports flash-lite at about 7 s and the labelled fallback on 429 and timeout; that is not yet an entry of ours.
+  - The 36 skips are Part II and agent features not built yet, plus checks that do not apply to a case.
 

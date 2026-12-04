@@ -178,3 +178,10 @@
 - EVIDENCE EV-10 labelled **simulated**; R4, R5, R6, R12 updated. TEST_LOG session 2. README status updated.
 - Not yet on `main`: `backend` and `frontend` merge cleanly in a trial merge; PRs not opened.
 
+### 21:27–22:40 · Merged main checked; README and evidence brought up to date
+- Shimul merged PR #56 (backend: chain, simulated cluster, Gemini AI step) and PR #55 (frontend) into `main` at 21:14 (`e90d9c0`). #45 and #53 are closed (Ziad's fixes); #46–#51 and #54 are still open.
+- Merged `main`: 348 passed, 36 skipped, 1 expected failure (#51); Part I 164; strict chain and agentic 17 passed; seed 7 PASS (EV-11).
+- Demo on this laptop restarted on `e90d9c0` with a fresh database. The CP1 practice data is kept as `data/ops-cp1-backup.db`. No `.env` here, so the AI note is the labelled rules fallback.
+- README updated: status, demo steps for the full chain, roles (close needs SRE on-call or Platform engineer), the `.env` AI key, AI approach (how it runs, Gemini flash-lite, breaker, two observed limitations), test results, known limitations.
+- Checkpoint 2 time: the rulebook says 22:00; Shimul's STATUS.md (PR #57) says 00:00. To confirm with the team.
+
