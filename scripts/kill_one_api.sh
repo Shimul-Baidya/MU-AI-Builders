@@ -133,6 +133,14 @@ else
     echo "    nothing is listening on :$KILL_PORT; start the instances first" >&2
     exit 1
   fi
+  # A published container port is held by Docker itself: killing that process takes Docker down.
+  for pid in $PIDS; do
+    if ps -o command= -p "$pid" 2>/dev/null | grep -qiE 'docker|vpnkit|containerd|colima|podman'; then
+      echo "    :$KILL_PORT is held by Docker, not by a host uvicorn; refusing to kill it." >&2
+      echo "    use --mode compose (set COMPOSE_PROJECT_NAME if the stack runs under another name)" >&2
+      exit 1
+    fi
+  done
   ps -o pid=,command= -p $(echo "$PIDS" | tr ' ' ',' | sed 's/,$//') 2>/dev/null | sed 's/^/    killing /'
   # shellcheck disable=SC2086
   kill -9 $PIDS

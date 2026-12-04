@@ -47,7 +47,7 @@ Every step is an `agent_step` event: input digest, reasoning summary, tool, argu
 ## Consequences
 
 **Good**
-- Safety does not depend on which model is used. Gemini, Ollama, rules and the fault adapter all go through the same checks.
+- Safety does not depend on which model is used. Gemini, rules and the fault adapter all go through the same checks.
 - Every rejection names its layer, which is exactly what scenario R asks judges to see.
 - With no model at all, the platform still attributes (rules) and is honest about it.
 - Injected instructions gain no power even if the detector misses them, because the model cannot call a tool that would act on them.

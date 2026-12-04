@@ -21,7 +21,19 @@
 
 name: cha-bagan-platform
 
+# Container guardrails, applied to every service: no privilege escalation, bounded memory and
+# process count (a runaway process cannot take the demo laptop down), rotated logs.
+x-limits: &limits
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
 x-backend: &backend
+  <<: *limits
+  init: true                                     # forwards signals and reaps child processes (git)
+  mem_limit: 512m
   build:
     context: ..                                  # repo root
     dockerfile: stack/platform/Dockerfile
@@ -43,6 +55,7 @@ x-backend: &backend
     - platform-sim:/app/sim                      # simulated infra Git repo (sim/infra-mesh)
     - ../config:/app/config                      # PUT /config/* edits are seen by both instances
     - ../fixtures:/app/fixtures:ro               # fixtures regenerated with a new seed are used without a rebuild
+    - ../skills:/app/skills:ro                   # the product agent's runbooks (ADR-006); without them every tool is refused
   extra_hosts:
     - host.docker.internal:host-gateway          # needed on Linux; harmless on Docker Desktop
 
@@ -66,9 +79,9 @@ services:
   api-2:
     <<: *backend
     command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8002"]
-    # Start after api-1 has created the database and switched it to WAL. Two processes opening a
-    # brand-new SQLite file at the same moment can fail with "database is locked" on
-    # `PRAGMA journal_mode=WAL` (seen 4 Dec 20:17). Only `up` waits; a later `start api-2` does not.
+    # Start after api-1 has created the database. This was a workaround for "database is locked" on
+    # a brand-new file (seen 4 Dec 20:17). The backend now retries (PR #61); the order is kept as an
+    # extra safety. Only `up` waits; a later `start api-2` does not.
     depends_on:
       api-1: { condition: service_healthy }
     environment:
@@ -97,6 +110,8 @@ services:
       OTEL_RESOURCE_ATTRIBUTES: service.instance.id=worker-1
 
   lb:
+    <<: *limits
+    mem_limit: 128m
     image: nginx:1.27.2-alpine                   # same pinned version as the organisers' stack/README.md
     ports: ["8080:8080"]
     volumes:
