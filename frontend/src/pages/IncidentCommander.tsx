@@ -1,6 +1,6 @@
 import { CircleHelp } from 'lucide-react'
 import { Link, useParams } from 'react-router'
-import { useIncident, useServices } from '@/api/hooks'
+import { useHistory, useIncident, useServices } from '@/api/hooks'
 import { ApiError } from '@/api/client'
 import type { Incident } from '@/api/types'
 import { Page } from '@/components/layout/Page'
@@ -16,9 +16,14 @@ import { FieldDiff, ObjectRef, UntrustedText } from '@/components/ops/refs'
 import { EmptyState, ErrorState, Skeleton, SkeletonRows } from '@/components/ops/states'
 import { StatusChip } from '@/components/ops/StatusChip'
 import { LifecycleStatus, ReadingBadge, SevBadge } from '@/components/ops/badges'
-import { Button } from '@/components/ui/button'
+import { ActionControls, ActionStateChip } from '@/components/incident/ActionControls'
+import { AttributionReview, HumanDecision } from '@/components/incident/AttributionReview'
+import { PlanPanel } from '@/components/incident/PlanPanel'
+import { CloseIncidentButton, VerificationPanel } from '@/components/incident/Verification'
+import { SagaTimeline } from '@/components/ops/SagaTimeline'
+import { Timeline } from '@/components/ops/Timeline'
 import { bstTime, burn, count, pct, pctValue } from '@/lib/format'
-import { chosenCandidate, nextAction, ownerOf } from '@/lib/incident'
+import { chosenCandidate, nextAction, ownerOf, primaryStep } from '@/lib/incident'
 
 export function IncidentCommanderPage() {
   const { id } = useParams()
@@ -56,6 +61,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
   const chosen = chosenCandidate(inc)
   const owner = ownerOf(chosen?.object, services.data)
   const action = nextAction(inc)
+  const primary = primaryStep(inc)
   const footer = `● live · updated ${bstTime(new Date(updatedAt).toISOString())}`
 
   return (
@@ -76,6 +82,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
           <ReadingBadge reading={inc.reading} />
           <SevBadge severity={inc.severity} />
           <LifecycleStatus status={inc.status} />
+          <CloseIncidentButton inc={inc} primary={primary} />
         </div>
       </div>
       <p className="type-sm text-muted">
@@ -117,6 +124,13 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
             <BudgetBar inc={inc} />
           </Panel>
           <BlastPanel inc={inc} />
+          <PlanPanel inc={inc} primary={null} />
+          {inc.saga.length > 0 && (
+            <Panel title="Remediation saga">
+              <SagaTimeline steps={inc.saga} />
+            </Panel>
+          )}
+          <VerificationPanel inc={inc} primary={primary} />
         </div>
 
         {/* Right column: sticky decision */}
@@ -139,6 +153,10 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
                   <span className="rounded-sm border border-line px-1.5 text-muted">ladder {action.ladder_level}</span>
                 </div>
                 <GuardChain safety={action.safety} compact />
+                <ActionControls inc={inc} action={action} primary={primary} />
+                <a href="#plan" className="block type-sm text-muted hover:text-fg">
+                  All {inc.plan?.actions.length ?? 0} plan steps ↓
+                </a>
                 {inc.plan && inc.plan.rejected.length > 0 && (
                   <div className="pt-2 border-t border-line">
                     <div className="eyebrow text-[10px]">Rejected alternatives</div>
@@ -154,14 +172,7 @@ function IncidentView({ inc, updatedAt }: { inc: Incident; updatedAt: number }) 
               </div>
             )}
           </Panel>
-          <Panel title="History">
-            <p className="type-sm text-muted">
-              <span className="tnum text-fg">{inc.history_count}</span> events recorded.{' '}
-              <Link to={`/history/${encodeURIComponent(inc.id)}`} className="text-fg underline-offset-2 hover:underline">
-                View all
-              </Link>
-            </p>
-          </Panel>
+          <RecentHistory inc={inc} />
         </div>
       </div>
     </div>
@@ -185,7 +196,15 @@ function DecisionsPanel({ inc, ownerTeam, ownerService }: { inc: Incident; owner
       : { tone: 'ok' as const, text: `No page · edge burn ${burn(ind.single_window.burn)}${t1 ? ` < ${burn(t1.factor)}` : ''}` }
 
   const victim = chosen && ownerService && ownerService !== ind.service
-  const d2 = !chosen
+  const human = inc.attribution.human
+  const d2 = human.decision === 'decline'
+    ? { tone: 'neutral' as const, text: `Unattributed · declined by ${human.actor ?? 'Owner'}; needs review` }
+    : human.decision === 'correct' && human.correction
+      ? {
+          tone: 'human' as const,
+          text: `Corrected by ${human.actor ?? 'Owner'}: ${human.correction.object_kind}/${human.correction.object_name} · ${human.correction.field.split('.').pop()} ${human.correction.previous_value} → ${human.correction.current_value}`,
+        }
+      : !chosen
     ? { tone: 'neutral' as const, text: `Unattributed · ${inc.attribution.state}` }
     : {
         tone: 'ok' as const,
@@ -198,9 +217,16 @@ function DecisionsPanel({ inc, ownerTeam, ownerService }: { inc: Incident; owner
   const holds = (action?.safety ?? []).filter((g) => g.result === 'HOLD').map((g) => g.guard)
   // ApprovalGuard holding is the consequence of the other holds; name it alone only if nothing else holds.
   const holdNames = holds.length > 1 ? holds.filter((g) => g !== 'ApprovalGuard') : holds
+  const approvedBy = action?.safety.find((g) => g.guard === 'ApprovalGuard' && g.result === 'PASS')?.reason
   const d3 = !action
     ? { tone: 'neutral' as const, text: 'No plan yet' }
-    : refused && refused === action
+    : inc.status === 'RESOLVED'
+      ? { tone: 'ok' as const, text: `Resolved · ${action.action} executed and verified` }
+      : action.state === 'EXECUTED'
+        ? { tone: 'ok' as const, text: `Executed · ${action.action}${inc.verification.symptom_resolved == null ? '; verification pending' : inc.verification.symptom_resolved ? '; verified' : '; symptom persists'}` }
+        : action.state === 'APPROVED'
+          ? { tone: 'ok' as const, text: `Approved · ${action.action} ${approvedBy ? `(${approvedBy})` : ''}; ready to execute` }
+          : refused && refused === action
       ? { tone: 'crit' as const, text: `No · ${action.action} refused by ${refusedBy ?? 'safety chain'}` }
       : refused
         ? {
@@ -230,9 +256,21 @@ function DecisionsPanel({ inc, ownerTeam, ownerService }: { inc: Incident; owner
   )
 }
 
-function ActionStateChip({ state }: { state: string }) {
-  const tone = state === 'HELD' ? 'human' : state === 'REFUSED' ? 'crit' : state === 'EXECUTED' ? 'ok' : 'neutral'
-  return <StatusChip tone={tone}>{state}</StatusChip>
+function RecentHistory({ inc }: { inc: Incident }) {
+  const h = useHistory(inc.id)
+  const events = h.data ?? []
+  return (
+    <Panel
+      title={`Timeline (latest 8 of ${events.length || inc.history_count})`}
+      actions={
+        <Link to={`/history/${encodeURIComponent(inc.id)}`} className="type-sm text-muted hover:text-fg">
+          View all
+        </Link>
+      }
+    >
+      {h.isLoading ? <SkeletonRows rows={4} /> : events.length === 0 ? <EmptyState>No events yet.</EmptyState> : <Timeline events={events.slice(-8)} compact />}
+    </Panel>
+  )
 }
 
 function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
@@ -247,6 +285,7 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
     >
       {declined ? (
         <div className="space-y-2">
+          <HumanDecision inc={inc} />
           <p className="text-muted">Evidence does not support a specific cause.</p>
           {att.missing_evidence && att.missing_evidence.length > 0 && (
             <div>
@@ -314,16 +353,8 @@ function RootCausePanel({ inc, footer }: { inc: Incident; footer: string }) {
               }
             />
           )}
-          <div className="flex gap-2 pt-1">
-            <Button size="sm" disabled disabledReason="Attribution review ships with T2-Z1">
-              Confirm
-            </Button>
-            <Button size="sm" variant="ghost" disabled disabledReason="Attribution review ships with T2-Z1">
-              Correct
-            </Button>
-            <Button size="sm" variant="ghost" disabled disabledReason="Attribution review ships with T2-Z1">
-              Decline
-            </Button>
+          <div className="pt-1">
+            <AttributionReview inc={inc} />
           </div>
         </div>
       )}
