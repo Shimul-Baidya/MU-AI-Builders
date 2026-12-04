@@ -12,6 +12,7 @@ import socket
 import threading
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
@@ -38,7 +39,7 @@ CONFIG_DIR = Path(os.environ.get("CONFIG_DIR") or REPO_ROOT / "config")
 FIXTURES_DIR = Path(os.environ.get("FIXTURES_DIR") or REPO_ROOT / "fixtures")
 READINGS = ("part1", "corrected")
 JsonBody = Annotated[dict, Body(...)]
-INSTANCE = os.environ.get("INSTANCE_ID") or socket.gethostname()
+INSTANCE = os.environ.get("INSTANCE_ID") or f"{socket.gethostname()}-{os.getpid()}"  # two instances, two names
 VERSION = "0.2.0-cp2"
 
 
@@ -165,21 +166,80 @@ def healthz():
     return {"status": "ok", "instance": INSTANCE}
 
 
+def worker_cfg() -> dict:
+    return config.load("agent").get("worker") or {}
+
+
+def worker_health() -> dict:
+    """Dispatcher heartbeats (R17): the separate worker, or the in-process one in development."""
+    stale_after = float(worker_cfg().get("stale_after_seconds", 15))
+    now = datetime.now(timezone.utc)
+    beats = []
+    for name, ts in sorted(store.heartbeats().items()):
+        if not (name.startswith("worker@") or name.startswith("api-inline@")):
+            continue
+        age = (now - datetime.fromisoformat(ts.replace("Z", "+00:00"))).total_seconds()
+        beats.append({"name": name, "last_seen": ts, "age_seconds": round(age, 1), "fresh": age <= stale_after})
+    inline = os.environ.get("DISPATCH_INLINE", "1") != "0"
+    return {"mode": "in-process" if inline else "separate worker", "stale_after_seconds": stale_after,
+            "dispatchers": beats, "healthy": any(b["fresh"] for b in beats)}
+
+
+def queue_health() -> dict:
+    q = store.outbox_stats()
+    age = None
+    if q["oldest_created_ts"]:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(
+            q["oldest_created_ts"].replace("Z", "+00:00"))).total_seconds()
+    return {**q, "oldest_age_seconds": round(age, 1) if age is not None else None,
+            "age_alert_seconds": float(worker_cfg().get("queue_age_alert_seconds", 60))}
+
+
 @api.get("/readyz")
 def readyz():
+    """Ready = this instance can serve: the shared store answers and accepts a write, the config loads.
+
+    A stalled worker makes the platform 'degraded', not unready: the API keeps serving reads and
+    accepting actions (they wait in the outbox), so the balancer must not take every instance out.
+    """
     try:
         store.ping()
+        store.beat(f"api@{INSTANCE}")  # proves the shared store is writable from this instance
         config.load("slo")
+        config.load("agent")
     except Exception as exc:  # readiness reports the failure instead of raising
-        raise ApiError(503, "NOT_READY", f"dependency unavailable: {exc}") from exc
-    return {"status": "ready", "instance": INSTANCE}
+        raise ApiError(503, "NOT_READY", f"dependency unavailable: {exc}", {"instance": INSTANCE}) from exc
+    worker, queue = worker_health(), queue_health()
+    stalled = not worker["healthy"] and (queue["pending"] > 0 or os.environ.get("DISPATCH_INLINE", "1") == "0")
+    return {"status": "degraded" if stalled else "ready", "instance": INSTANCE,
+            "checks": {"store": "ok", "config": "ok", "worker": "ok" if worker["healthy"] else "stale",
+                       "llm": sardar.status()["breaker"]}}
+
+
+def platform_alerts() -> list[dict]:
+    """R13 alert 2 on the platform itself: the worker stalls, or the action queue grows old."""
+    w, q = worker_health(), queue_health()
+    alerts = []
+    if not w["healthy"] and (q["pending"] or w["mode"] == "separate worker"):
+        alerts.append({"name": "worker_stalled", "firing": True,
+                       "condition": f"no dispatcher heartbeat within {w['stale_after_seconds']:g} s",
+                       "recovery": "a dispatcher heartbeat is fresh again"})
+    if q["oldest_age_seconds"] is not None and q["oldest_age_seconds"] > q["age_alert_seconds"]:
+        alerts.append({"name": "action_queue_age", "firing": True,
+                       "condition": f"oldest queued action older than {q['age_alert_seconds']:g} s "
+                                    f"(now {q['oldest_age_seconds']:g} s)",
+                       "recovery": "the queue drains below the threshold"})
+    return alerts
 
 
 @api.get("/platform/status")
 def platform_status():
     slo = config.load("slo")
     return {"instance": INSTANCE, "version": VERSION, "api": "ok", "store": {"adapter": store.name, "ok": store.ping()},
-            "reasoning": sardar.status(),
+            "reasoning": sardar.status(), "worker": worker_health(), "queue": queue_health(),
+            "actions": store.count_events(("action_requested", "action_executed", "action_refused",
+                                           "action_replayed", "recovery_verified", "verification_failed")),
+            "alerts": platform_alerts(),
             "telemetry": {"adapter": "fixtures", "dir": str(FIXTURES_DIR)}, "reading": slo.get("reading", "part1"),
             "incidents": len(store.incidents())}
 
@@ -485,23 +545,40 @@ def cluster_state(incident_id: str):
 _wake = threading.Event()
 
 
+def _already_executed(iid: str, key: str | None) -> bool:
+    return any(e["type"] == "action_executed" and e["payload"].get("idempotency_key") == key
+               for e in store.stream(iid))
+
+
 def dispatch_pending(worker: str = f"api-inline@{INSTANCE}") -> int:
-    """Apply claimed outbox messages through the Remediation adapter and record the effect."""
+    """Apply claimed outbox messages through the Remediation adapter and record the effect.
+
+    At-least-once delivery with an effect recorded once: a message taken over from a dead worker
+    (lease expired) is checked against the event store first, and the remediation itself is
+    "set X to V", so applying it again changes nothing.
+    """
     done = 0
-    for msg in store.outbox_claim(worker):
+    for msg in store.outbox_claim(worker, lease_seconds=float(worker_cfg().get("lease_seconds", 30))):
         p, iid = msg["payload"], msg["incident_id"]
         try:
+            if _already_executed(iid, p.get("idempotency_key")):
+                store.outbox_done(msg["id"])
+                continue
             row = store.incident(iid)
             bundle = bundle_for(row["observation_set_id"])
             effect = cluster.apply(iid, bundle, p)
             status = lifecycle.fold(store.stream(iid))
             with store.transaction():
+                if _already_executed(iid, p.get("idempotency_key")):  # a slow twin finished first
+                    store.outbox_done(msg["id"])
+                    continue
                 for step in effect["steps"]:
                     store.append(iid, "saga_step", {**step, "action_id": p["action_id"]}, worker, "platform")
                 payload = {"action_id": p["action_id"], "action": p["action"], "target": p["target"],
                            "before": effect["before"], "after": effect["after"], "intended": effect["intended"],
                            "reverted_by": effect["reverted_by"], "actor": p.get("actor"),
-                           "idempotency_key": p.get("idempotency_key"), "simulated": True}
+                           "idempotency_key": p.get("idempotency_key"), "simulated": True,
+                           "dispatcher": worker, "attempt": msg["attempts"], "taken_over_from": msg["taken_over_from"]}
                 if status == "EXECUTING":
                     payload["status"] = lifecycle.transition("EXECUTING", "VERIFYING")
                 store.append(iid, "action_executed", payload, worker, "platform")
@@ -517,6 +594,8 @@ def _dispatch_loop() -> None:
     while True:
         _wake.wait(timeout=1.0)
         _wake.clear()
+        if os.environ.get("DISPATCH_INLINE", "1") == "0":  # a separate worker owns dispatching (R17)
+            continue
         try:
             dispatch_pending()
         except Exception:  # noqa: BLE001 - the loop must survive a transient store error
@@ -534,6 +613,13 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="CHA-BAGAN OPS AI", version=VERSION, lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def served_by(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["x-served-by"] = INSTANCE  # shows the balancer spreading requests over instances
+    return response
 
 
 @app.exception_handler(ApiError)
