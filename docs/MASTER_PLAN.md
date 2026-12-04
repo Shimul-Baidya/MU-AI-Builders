@@ -491,7 +491,7 @@ Each task: **ID · owner · deliverable · done-when.** Tick the boxes as you go
 - [ ] **T0-2 Shimul**: Write `docs/API.md` from §4.5 with example JSON for `GET /incidents/{id}` (copy the §6.1 shape). **Done:** Ziad has it.
 - [ ] **T0-3 Ziad**: `npm create vite@latest frontend -- --template react-ts`; add Tailwind, shadcn/ui, TanStack Query, Recharts, react-router, lucide. Add the layout shell with top bar (role switcher, autonomy, kill switch, health dot) and routes S1–S8. Add `src/mocks/incident-A.json` from T0-2. **Done:** `npm run dev` shows the shell.
 - [ ] **T0-4 Nabin**: Create GitHub Issues for every T-ID below (title = ID + name, label = owner) + a project board. Install Docker; `docker compose -f stack/docker-compose.yml pull` in the background (big images, do it now on Wi-Fi). **Done:** board visible.
-- [ ] **T0-5 Sher**: Run `python tools/check_fixtures.py` and `python tests/check_cases.py`. Write `docs/team/SCENARIOS_CHEATSHEET.md` (one line per scenario A–R: setup, correct behaviour, numbers) from §7. **Done:** all PASS and the cheat sheet committed.
+- [x] **T0-5 Sher**: Run `python tools/check_fixtures.py` and `python tests/check_cases.py`. Write `docs/team/SCENARIOS_CHEATSHEET.md` (one line per scenario A–R: setup, correct behaviour, numbers) from §7. **Done:** all PASS and the cheat sheet committed. *(12:35: 87 + 32 PASS; seed 7 also PASS. Log in `docs/team/SHER_WORKLOG.md`.)*
 - [ ] **T0-6 Ziad**: Gemini AI Studio key working (one curl to `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` returning JSON). Put the key in `.env` (never commit it). Start `ollama pull qwen2.5:7b-instruct` as backup.
 
 ### P1 — Foundation → Checkpoint 1 (12:45–15:20)
