@@ -7,7 +7,9 @@ status and history come from the event store, not from this function.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+import json
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -36,6 +38,14 @@ MECHANISM_TEXT = {
 class Result:
     view: dict[str, Any]
     events: list[tuple[str, dict]]  # (type, payload) in order; payload may carry "status"
+    plan: Any = None  # core.ladder.Plan with the safety chain applied, for the command handlers
+    attribution: Any = None
+    signals: list = field(default_factory=list)
+
+
+def args_hash(args: dict) -> str:
+    """sha256 of the canonical JSON of an action's arguments: an approval binds to these exact bytes."""
+    return hashlib.sha256(json.dumps(args, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def objective_for(slo: dict, service: str | None) -> tuple[float, float]:
@@ -89,7 +99,8 @@ def _guard_view(g) -> dict:
 
 
 def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasoning,
-        decision_time: datetime | None = None) -> Result:
+        decision_time: datetime | None = None, approvals: dict[str, str] | None = None) -> Result:
+    """approvals: action id -> the args hash a human approved (from the event store)."""
     # The environment may state when the decision is taken (scenario F); else the window's end.
     decision_time = decision_time or parse_ts(bundle.context.get("decision_time")) or bundle.window_end
     rules = rules_from_config(slo.get("exclusions", []))
@@ -120,7 +131,8 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
     autonomy = agent.get("autonomy", {}) or {}
     plan = ladder.build(att, autonomy.get("per_action", {}) or {})
     if plan:
-        ctx = SafetyContext(bundle, decision_time, slo.get("safety", {}) or {}, autonomy)
+        approved = frozenset(a.id for a in plan.actions if (approvals or {}).get(a.id) == args_hash(a.args))
+        ctx = SafetyContext(bundle, decision_time, slo.get("safety", {}) or {}, autonomy, approved)
         for a in plan.actions:
             run_chain(a, ctx)
 
@@ -227,7 +239,8 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
         "plan": None if not plan else {
             "id": plan.id,
             "actions": [{"id": a.id, "ladder_level": a.ladder_level, "action": a.action, "target": a.target,
-                         "args": a.args, "idempotency": a.idempotency, "reversible": a.reversible,
+                         "args": a.args, "args_hash": args_hash(a.args), "idempotency": a.idempotency,
+                         "reversible": a.reversible,
                          "blast_radius": a.blast_radius, "channel": a.channel,
                          "autonomy_required": a.autonomy_required,
                          "safety": [_guard_view(g) for g in a.safety], "state": a.state} for a in plan.actions],
@@ -238,4 +251,4 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
         "agent": {"autonomy": "L0" if autonomy.get("kill_switch") else autonomy.get("default", "L1"),
                   "kill_switch": bool(autonomy.get("kill_switch")), "steps": 0, "last_guardrail": "none"},
     }
-    return Result(view, events)
+    return Result(view, events, plan, att, sigs)

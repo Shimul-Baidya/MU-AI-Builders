@@ -4,13 +4,15 @@
 # Provider credentials come from .env only (see .env.example).
 
 reasoning:
-  adapter: rules            # rules | llm | fault   (fault replays fixtures/agentic/llm-faults.json)
+  adapter: llm              # rules | llm | fault   (fault replays fixtures/agentic/llm-faults.json)
   llm:
     provider: openai_compatible   # Gemini free tier via its OpenAI-compatible endpoint; Ollama as offline backup
     model_env: LLM_MODEL
     endpoint_env: LLM_ENDPOINT
     api_key_env: LLM_API_KEY
     timeout_seconds: 30
+    reasoning_effort: low   # Gemini "thinking" budget: low answers in ~2-3 s instead of ~9 s; remove for Ollama if refused
+    max_calls_per_minute: 5  # stay under the free tier's per-minute limit; background explanations queue
   breaker:                  # circuit breaker on the LLM adapter: open -> fall back to rules (labelled)
     failure_threshold: 3
     reset_after_seconds: 60

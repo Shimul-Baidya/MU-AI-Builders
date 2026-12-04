@@ -202,5 +202,8 @@ def run_chain(a: Action, ctx: SafetyContext, chain: tuple[Guard, ...] = CHAIN) -
     for guard in chain:
         a.safety.append(guard.check(a, ctx))
     results = {g.result for g in a.safety}
-    a.state = "REFUSED" if "REFUSE" in results else "HELD" if "HOLD" in results else "READY"
+    # A human approval of these exact arguments clears HOLDs (never a REFUSE, never the kill switch).
+    approved = a.id in ctx.approved_action_ids and not ctx.autonomy_cfg.get("kill_switch")
+    a.state = ("REFUSED" if "REFUSE" in results else "APPROVED" if "HOLD" in results and approved
+               else "HELD" if "HOLD" in results else "READY")
     return a
