@@ -32,7 +32,7 @@
    - in `stack/compose.platform.yml`, the named volume `platform-data`, never a network filesystem.
    The `AuditStore` port keeps Postgres open as a later swap.
 
-### Built so far (4 Dec, 22:46 BST, `main` `b5bd88f`)
+### Built so far (4 Dec, `main` `bdbbdf2`)
 
 | Part | Status |
 |---|---|
@@ -42,8 +42,8 @@
 | Outbox, idempotency table, `action_replayed`; `BEGIN IMMEDIATE` transactions | built. Checked across two API instances and a separate worker in the R17 kill tests (`docs/EVIDENCE.md` EV-12) |
 | Separate worker process with a 30 s claim lease | built (`backend/worker/run.py`). Killing it leaves actions queued; on restart each runs once (EV-12). The lease takeover has a unit test (`backend/tests/unit/test_worker.py`) |
 | Worker heartbeat and "store writable" in `/api/readyz`; `worker_stalled` alert | built. Readiness goes `degraded`, not unready, when the worker is stale, so the balancer keeps both instances |
-| Retry on `database is locked` | not built. Two instances opening a new database together can fail on `PRAGMA journal_mode=WAL`; `stack/compose.platform.yml` starts them one after the other |
-| Fail-closed refusal of actions when the store cannot be written | not built |
+| Retry on `database is locked` | built (PR #61): WAL setup and the schema step are retried when processes start together on a new database (`backend/tests/unit/test_store_resilience.py`) |
+| Fail-closed refusal of actions when the store cannot be written | built (PR #61): the write is refused with 503 `STORE_UNAVAILABLE`, and nothing is executed or queued (same test file) |
 | Stored projections and `POST /admin/rebuild-projections` | not built. The incident view is computed on each read from stored observations and events. The replay test is T4-S4 |
 
 ## Consequences
@@ -72,7 +72,7 @@
 ## How we check it
 
 - **Double submit:** the same action twice with the same key gives one `action_executed` and one `action_replayed` (**exists** on `backend`: `backend/tests/unit/test_commands.py`, `backend/tests/acceptance/test_chain.py`).
-- **Closure without verification:** 409 `VERIFICATION_REQUIRED` and a `closure_refused` event (planned, T2-S2).
+- **Closure without verification:** 409 `VERIFICATION_REQUIRED` and a `closure_refused` event (**built**, PR #56: `backend/tests/unit/test_commands.py`, `backend/tests/acceptance/test_chain.py`).
 - **Replay test:** rebuilding projections from events gives the same incident view (planned, T4-S4).
 - **Restart:** stop everything, start again, and the incident and budget are still there (**exists**: `docs/EVIDENCE.md` EV-07).
 - **R17 kill test:** kill API instance 1 mid-incident. The UI keeps working through instance 2, and a replayed action is applied once. Run with `scripts/kill_one_api.sh` (**done** 4 Dec, 22:44 BST on `b5bd88f`: 20/20 requests ok; replay applied once; `docs/EVIDENCE.md` EV-12).
