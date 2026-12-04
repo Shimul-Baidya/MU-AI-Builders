@@ -274,6 +274,16 @@ class SqliteStore:
         return {"pending": pending, "claimed": claimed or 0, "oldest_created_ts": oldest,
                 "dispatched": done or 0, "with_errors": failed_attempts or 0}
 
+    def count_since(self, types: tuple[str, ...], actor: str, since_iso: str) -> int:
+        q = f"SELECT COUNT(*) FROM events WHERE type IN ({','.join('?' * len(types))}) AND actor=? AND ts>=?"
+        return int(self._conn().execute(q, (*types, actor, since_iso)).fetchone()[0])
+
+    def events_of(self, types: tuple[str, ...]) -> list[dict]:
+        """Every event of these types across all incidents, oldest first (R14: corrections are reused)."""
+        q = f"SELECT * FROM events WHERE type IN ({','.join('?' * len(types))}) ORDER BY seq"
+        return [{"seq": r["seq"], "stream_id": r["stream_id"], "type": r["type"], "payload": json.loads(r["payload"]),
+                 "actor": r["actor"], "role": r["role"], "ts": r["ts"]} for r in self._conn().execute(q, types)]
+
     def count_events(self, types: tuple[str, ...]) -> dict[str, int]:
         q = f"SELECT type, COUNT(*) FROM events WHERE type IN ({','.join('?' * len(types))}) GROUP BY type"
         counts = dict(self._conn().execute(q, types).fetchall())

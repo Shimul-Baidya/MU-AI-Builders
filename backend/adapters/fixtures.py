@@ -12,6 +12,7 @@ import json
 from datetime import timedelta
 from pathlib import Path
 
+from adapters import advanced
 from core.classify import parse_log_fields
 from core.model import Bundle, ChangeEvent, LogLine, MetricSample, RequestObs, Span
 from core.timeutil import parse_ts
@@ -59,6 +60,8 @@ def _change(c: dict, default_source: str = "git") -> ChangeEvent:
 
 
 def parse(data: dict, source: str = "") -> Bundle:
+    if advanced.is_advanced(data):  # Part II: counters + OTLP + four change sources
+        return advanced.parse_advanced(data, source)
     window = data["window"]
     start, end = parse_ts(window["start"]), parse_ts(window["end"])
     ro = data.get("request_observations") or {}
