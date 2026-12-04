@@ -3,7 +3,7 @@
 Branch: `frontend` (merged into `main` only by PR at checkpoints). Issues: label `ziad`, #1–#10.
 Visual rules: `docs/FRONTEND_DESIGN.md`. API contract: MASTER_PLAN §4.5 / §6.1.
 
-_Last updated: 4 Dec 13:05 BST (before the 13:10–14:50 coding freeze)._
+_Last updated: 4 Dec 15:10 BST (before CP1)._
 
 ## Run it
 
@@ -21,7 +21,7 @@ npm run dev            # http://localhost:5173
 | Task | Issue | Status |
 |---|---|---|
 | T0-3 Shell, tokens, typed API client | #1 | ✅ Done |
-| T0-6 Gemini key + Ollama backup | #2 | ✅ Key verified (`gemini-3.5-flash`, JSON ~5.5 s; fallback `gemini-3.5-flash-lite`). Ollama 0.40.21 installed on Ziad's Mac (macOS 13: Homebrew fails, official binary in `~/.local/ollama`); `qwen2.5:7b-instruct` downloading, inference not yet tested |
+| T0-6 Gemini key + Ollama backup | #2 | ✅ Gemini verified (`gemini-3.5-flash`, JSON ~5.5 s; fallback `gemini-3.5-flash-lite` ~0.8 s). ⚠️ Ollama backup does **not** run on Ziad's Mac: Ollama 0.40.x needs macOS 14, this Mac is 13.4.1 (model `qwen2.5:7b-instruct` loads, then crashes with Metal `GGML_ASSERT(buf_dst) failed`, also with `num_gpu: 0`). Run the backup on the backend machine (macOS 14+/Linux) instead; the rules fallback still covers an LLM outage |
 | T1-Z1 S1 Overview, S2 Observe, S4 Config recompute | #3 | ✅ Built, verified on mocks. ⏳ Needs re-test on the live API |
 | T1-Z2 S3 Scenario Lab | #4 | ✅ Done |
 | T2-Z1 S2 full chain (approve, execute, verify, close, history) | #5 | Next, after CP1 |
@@ -49,7 +49,7 @@ Verified numbers (statement / MASTER_PLAN §7): A 14.2% → 142× FIRING; B cana
 
 ## Not done yet / known gaps
 
-- Not yet run against the live backend (endpoints not merged at 13:05).
+- Not yet run against the live backend (no API endpoints on `main` at 15:10; `backend/app` is empty). The UI runs on the typed mocks and says so in a banner.
 - Confirm / Correct / Decline buttons are disabled until T2-Z1.
 - Services, Changes, Agent Activity, Audit History, SLO Lab, Platform and Learn pages show a "scheduled in T-x" placeholder.
 - Early frontend commits (`2657a7f..5a39baf`) are on `main` from before the branch rule; all later work is on `frontend` only.
