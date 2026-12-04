@@ -9,7 +9,7 @@ At 02:05 payments fail at 14.2 % while every pod is green. The platform answers 
 
 **The Sardar runs the work; the Owner makes the big decisions.** Rules decide, the AI explains, a human approves.
 
-> **Status (4 Dec, 22:50 BST, `main` @ `b5bd88f`).** Scenarios A–H run end to end through the API and the UI: detect → attribute → plan → safety chain → approve → execute → idempotent replay → verify → close, against a **simulated** cluster, with an append-only history that survives a restart. The AI step runs on Gemini with a labelled rules fallback. Not built yet: the agent loop (trajectory, take over, plan edit run on the UI's labelled simulated backend only), Part II (I–R), the 72 h SLO Lab and two APIs behind nginx. See [Known limitations](#known-limitations).
+> **Status (5 Dec, 02:30 BST, `main` @ `7333baa`).** Scenarios A–H run end to end through the API and the UI: detect → attribute → plan → safety chain → approve → execute → idempotent replay → verify → close, against a **simulated** cluster, with an append-only history that survives a restart. The AI step runs on Gemini with a labelled rules fallback. Two API instances and a separate worker run behind nginx (kill tests in EVIDENCE EV-12). Not built yet: the agent loop (trajectory, take over, plan edit run on the UI's labelled simulated backend only), Part II (I–R) and the 72 h SLO Lab. See [Known limitations](#known-limitations).
 
 ## Contents
 - [Quick start](#quick-start)
@@ -160,7 +160,7 @@ From `backend/`, with the virtual environment above:
 | `../scripts/new_seed_check.sh 7` | Regenerates the fixtures with seed 7 and runs the acceptance suite on them. It uses `backend/.venv`'s Python and warns if the chosen Python cannot import FastAPI (the API checks would only skip). On Windows run it from Git Bash |
 | `STRICT_ACCEPTANCE=1 pytest tests/acceptance -q` | A check for a feature not built yet fails instead of skipping |
 
-Results on `main` @ `b5bd88f` (4 Dec 22:50): **358 passed, 36 skipped, 1 expected failure** (#51); seed 7: 296 passed, 36 skipped, 1 expected failure. Part I acceptance 164 passed (5 don't apply). Skipped checks are Part II and agent features not built yet, or checks that don't apply to a case. On Windows, if pytest reports `PermissionError … pytest-of-<user>`, add `--basetemp=<any writable folder>`.
+Results on `main` @ `bdbbdf2` (4 Dec 23:30; `0d5ad6c` adds only stack files and docs): **361 passed, 36 skipped, 1 expected failure** (#51); seed 7: 296 passed, 36 skipped, 1 expected failure. Part I acceptance 164 passed (5 don't apply). Skipped checks are Part II and agent features not built yet, or checks that don't apply to a case. On Windows, if pytest reports `PermissionError … pytest-of-<user>`, add `--basetemp=<any writable folder>`.
 
 The organisers' own checks (standard library only, from the repo root): `python tools/check_fixtures.py` and `python tests/check_cases.py`.
 
@@ -187,6 +187,7 @@ Every result we claim, with its label (implemented, simulated, measured, propose
 
 **Observed limitations:**
 - Provider availability: on the free tier we hit HTTP 429 on a shared key, and on 4 Dec at about 22:46 the provider answered HTTP 503 and timed out for A, B and F in a row. Each time the note was labelled as the rules fallback, the breaker opened after the third failure, and no status, cause or plan changed.
+- Latency: on 5 Dec at 00:14 a one-word prompt took 21.7 s on `gemini-3.5-flash` (our limit is 8 s) and 1.5 s on `gemini-3.5-flash-lite`. With `gemini-3.5-flash` as the primary, two of four incident notes fell back to rules; this is why the quick start sets `gemini-3.5-flash-lite`.
 - Commit messages are ambiguous. "hotfix: cap ledger upstream connections during freeze" (scenario A) was read by Gemini as a deliberate mitigation, while our rule treats a hotfix without an `EMERGENCY-` number as **ambiguous**. We keep the rule's reading, list the question under "Still unknown" and leave the decision to a human.
 
 ## Architecture
@@ -222,13 +223,13 @@ Kolapata Pay and every person, service and record in the fixtures are fictional.
 
 ## Known limitations
 
-As of 4 Dec, 22:50 BST (`main` @ `b5bd88f`). Each item is tracked as a task or an Issue.
+As of 5 Dec, 02:30 BST (`main` @ `7333baa`). Each item is tracked as a task or an Issue.
 - **Simulated remediation:** there is no real cluster or Git. A simulated cluster holds the live configuration, and recovery after a fix is computed from the same observations, not measured (labelled *simulated* in [docs/EVIDENCE.md](docs/EVIDENCE.md), EV-10). The Git revert runs as simulated saga steps; compensations are not built.
 - **Approvals:** at autonomy L2 an L2 action is ready without approval (#51), and the Git revert PR runs without a recorded approval (#54).
-- **Agent loop (R15, R16):** trajectory replay, take over and plan edit exist in the UI on its labelled simulated backend only; the backend agent loop and the fault adapter (scenario R) are in progress.
+- **Agent loop (R15, R16):** trajectory replay, take over and plan edit exist in the UI on its labelled simulated backend only (against the real API, Take over answers `NOT_IMPLEMENTED`); the backend agent loop and the fault adapter (scenario R) are in progress.
 - **Part II (I–R):** the advanced fixtures are not read yet; replaying I–Q creates an empty incident (#49). The 72-hour SLO Lab and the Learn page are not built.
-- **Two API instances behind nginx (R17):** the outbox worker runs as its own process (`python -m worker.run`, with `DISPATCH_INLINE=0` on the APIs) and readiness reports it; the nginx setup on the `dev-ops` branch has not been run. Live telemetry adapters are not built.
-- **Open bugs:** #46–#51 and #54 (see [docs/team/TEST_LOG.md](docs/team/TEST_LOG.md)). Saving the configuration can fail intermittently on Windows (#48); save again if the change does not appear.
+- **Two API instances behind nginx (R17):** `stack/compose.platform.yml` runs two APIs, a separate worker and nginx on :8080; kill tests passed on one team laptop (EVIDENCE EV-12). Live telemetry adapters are not built, so the platform does not read the telemetry stack yet.
+- **Open bugs:** #46–#51, #54, #60, #62 and #64–#66 (see [docs/team/TEST_LOG.md](docs/team/TEST_LOG.md)). Saving the configuration can fail intermittently on Windows (#48); save again if the change does not appear.
 
 ## Team
 

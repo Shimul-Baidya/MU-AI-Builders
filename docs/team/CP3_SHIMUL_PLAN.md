@@ -122,7 +122,7 @@ Cut order if behind: C8 → C7 → C4's critic role. Never cut: C1, C2, C3.
 
 ### C9 · Docs and team skills: done (03:32)
 - **ADR-006** (`docs/adr/ADR-006-agent-crew-skills-autonomy.md`, added to the ADR index): one loop for every reasoner, a role crew on one model, SKILL.md runbooks as least privilege, autonomy as a ceiling.
-- **EVIDENCE EV-14:** the six Section 20 checks observed through the API (03:29–03:31). Scratch database and config, no model calls; plus the live crew run from 03:05. **Fill in the commit hash after committing.**
+- **EVIDENCE EV-16** (renumbered: main already had EV-14 and EV-15): the six Section 20 checks observed through the API (03:29–03:31). Scratch database and config, no model calls; plus the live crew run from 03:05. Committed on `backend` as `b188330`…`78be52b`.
 - **README "AI approach":** an agent paragraph, and the timeout is now 15 s. **`.env.example`:** Ollama dropped, `AGENT_AUTORUN` documented.
 - **MASTER_PLAN §6:** T3-S1 and T3-S2 ticked; a T3-S4 partial note.
 - **Team Claude Code skills** (`.claude/skills/`), for the people running the project:

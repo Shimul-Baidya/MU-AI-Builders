@@ -54,7 +54,7 @@
 ## Consequences
 
 **Good**
-- The six Section 20 checks are visible in the trajectory and the history. The observed run is EV-14.
+- The six Section 20 checks are visible in the trajectory and the history. The observed run is EV-16.
 - The same safety holds whether the reasoner is rules, Gemini or a deliberately faulty model.
 - With no key, everything still works and is labelled.
 - Runbooks give operators a readable contract for what the agent may touch. Changing a runbook changes the agent's privileges without a code change.

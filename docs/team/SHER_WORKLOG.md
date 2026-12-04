@@ -197,3 +197,16 @@
 - `config/slo.yaml` had been saved at 0.99 from the Configuration page (22:44); restored to 0.999.
 - README: AI section (disagreement → NEEDS_REVIEW, 8 s timeout and one retry, the 503 run), R17 worker line, results.
 
+### 23:20–23:32 · Shimul's checklist and the demo rehearsal (EV-14)
+- Pulled `main` (#61 safer DB start and fail-closed writes; then #59 Nabin's stack). `.env` rebuilt from `.env.example` with `gemini-3.5-flash` and the `-lite` fallback; fresh database (old one moved aside); launcher forces the real API.
+- Rehearsed A, F, G, H, Ask AI again and D on a separate copy with live Gemini: all behaved. Filed #62 (D hides the AI note); added the G toast finding to #54.
+- `bdbbdf2`: 361 passed, 36 skipped, 1 expected failure; seed 7 PASS.
+
+
+### 00:06–02:30 (5 Dec) · Practice, A–H walk-through, final-run preparation
+- Clean demo restarts for practice (old databases kept as `data/ops-practice-*.db`); `config/` restored after each.
+- Gemini timing (00:14): `gemini-3.5-flash` 21.7 s for a one-word prompt (limit 8 s), `gemini-3.5-flash-lite` 1.5 s. README limitation and EV-15.
+- All eight Part I cases clicked through in the browser on a separate copy (00:46–00:57, EV-15, TEST_LOG session 4). Filed #64 (rejected action stays HELD), #65 (B ruled-out wording), #66 (Lab override hint, fallback label overflow).
+- Acceptance suite on a clean copy of `7333baa` (01:19): 296 passed, 36 skipped, 1 expected failure (#51).
+- README status (nginx and two APIs are built), known limitations and open bugs updated.
+- Prepared the final run for when the Part II and agent work lands: full suite, seed 7, the organisers' checkers and a per-requirement summary, then README results, the final EVIDENCE entry and the T3-SH1/T4-SH1 ticks.

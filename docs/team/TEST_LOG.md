@@ -22,6 +22,7 @@ Marks: ✓ as expected · ✗ wrong or missing (Issue filed) · ~ differs from t
 |---|---|---|---|---|---|---|---|
 | 1 | 4 Dec 19:40–19:50 | `d038d3f` (main) | api: a separate instance on :8011 with its own DB and config copy; UI on :5183 | part1, corrected | 20261203 | Sher | A–H replayed in both readings (16 incidents). Values read from the incident view the UI renders. Incident pages for A, A-corrected, B, C, D, D-corrected, E, F, G, H checked as UI screenshots (headless Edge). Evidence drawers not clicked open. Additional checks through the API. 6 bugs filed: #45–#50. |
 | 2 | 4 Dec 20:38–20:50 | backend `cae535a`, frontend `c129da1` (not yet on main) | api: separate instance on :8011, UI on :5193, Edge driven by Playwright | part1 | 20261203 | Sher | CP2 chain: API on A, B, F, G, H and the kill switch; UI click-through on A and G. 333 passed, 36 skipped, 1 expected failure. Bugs #53, #54. Details: EVIDENCE EV-10. |
+| 3 | 4 Dec 23:21–23:26 | `main` @ `bdbbdf2` (app code; `0d5ad6c` adds Nabin's stack and docs only) | api: a separate instance on :8011 with its own DB, UI on :5193, Edge driven by Playwright; **live Gemini `gemini-3.5-flash`** (fallback `-lite`), own key | part1 | 20261203 | Sher | CP2 demo order: A full chain, F, G, H, AI box + Ask AI again, D. All steps behaved; Gemini answered every time. New: #62; note added to #54. |
 
 ## A · Connection pool collapsed
 
@@ -154,6 +155,41 @@ Marks: ✓ as expected · ✗ wrong or missing (Issue filed) · ~ differs from t
 | Restart after closing | state, budget, history unchanged | unchanged; replayed key still returns the original | ✓ | |
 | Agent: LLM key removed → rules fallback | labelled fallback, manual review | LLM adapter not built | — | T2-S4 |
 | Autonomy L2 → L3 | held at L2, runs at L3 | at L2 it is ready without approval | ✗ | #51 |
+
+## CP2 demo rehearsal, session 3 (live Gemini)
+
+| Step | Observed | ✓/✗ | Issue |
+|---|---|---|---|
+| A inject | SEV-1, AWAITING_APPROVAL; AI note `llm (gemini-3.5-flash)` after 11 s | ✓ | |
+| A evidence drawer (MET-A4) | opens the query and result (`…upstream_rq_pending_overflow…` = 4260) and the raw record | ✓ | |
+| A execute before approval | `RECENT_HUMAN_CHANGE`: farhana.akter, 4 min | ✓ | |
+| A approve → execute → re-submit → verify → close | approved; accepted; "original outcome returned · no side effect"; verification recorded; RESOLVED; cause removed ✓ symptom resolved ✓; budget 1.64 % | ✓ | |
+| F | AI after 2 s, intent `deliberate_mitigation`; execute refused `RECENT_HUMAN_CHANGE`: tanvir.ahmed, 22 min | ✓ | |
+| G | Resume → Execute `open_revert_pr` → 5 saga steps → verify; ends VERIFYING (close it to finish). Resume toast says "next: approve" but there is no Approve button | ✗ | #54 |
+| H | SEV-1 ESCALATED; only `escalate`; AI note answered | ✓ | |
+| AI box, Ask AI again (F) | note refreshed, still `llm`; no toast for the click | ✓ | |
+| D | SEV-1 NEEDS_REVIEW; 4 % / 12 % amplification 3, load 1.08; Gemini blamed the retries, rules call them contributing → `ai_disagreement`, human review; **the page shows no AI note at all on D**; burn card truncates "40.0× / 40…." | ✗ | #62 |
+| Server errors | none (no 5xx) | ✓ | |
+
+## A–H walk-through, session 4 (5 Dec, 00:46–00:57, rules adapter)
+
+`main` @ `7333baa`, separate backend :8011 and UI :5193, Edge via Playwright, no LLM key. Full record: EVIDENCE EV-15.
+
+| Case | Expected | Observed | ✓/✗ | Issue |
+|---|---|---|---|---|
+| A | held for a recent human change; approve → execute once → verify → close | `RECENT_HUMAN_CHANGE`; approved; re-submit "no side effect"; yes / yes; RESOLVED, 1.64 % | ✓ | |
+| B | canary excluded, no page; fix the canary; symptom may persist | 0.70 %, 7×, SEV-2; `abort_canary` after approval; cause removed, symptom persists, Close disabled | ✓ | |
+| B wording | ruled-out reason matches the numbers | "stable traffic is inside its objective" while the stable SLI is 99.30 % | ✗ | #65 |
+| C | rate-limited excluded, no page; revert held (human, 25 min) | 0.50 %, 5×; execute refused `RECENT_HUMAN_CHANGE` | ✓ | |
+| C reject | a rejected action is no longer offered | still HELD with Approve/Execute; can be approved again; incident NEEDS_REVIEW with ACT-2 pending | ✗ | #64 |
+| D | insufficient evidence → review, with what is missing | UNATTRIBUTED, NEEDS_REVIEW, missing evidence and a question; retries contributing; amplification 3.0× | ✓ | |
+| E | one pod, quarantine needs approval | SEV-2, pod named; `APPROVAL_REQUIRED`; quarantine → yes / yes → RESOLVED | ✓ | |
+| F | held by recent human + emergency | both hold; execute refused (tanvir.ahmed, 22 min) | ✓ | |
+| G | direct fix refused; Git path with approval | `SELF_HEAL_CONFLICT`; resume → PR executed → saga → verify → close; **no approval** | ✗ | #54 |
+| H | escalated, no loop | 657×, ESCALATED, only `escalate` | ✓ | |
+| Lab rephrase | `EMERGENCY-` in the commit adds EmergencyGuard | works with the record id `CFG-014`; the sha the hint offers → 404 `UNKNOWN_REFERENCE` | ✗ | #66 |
+| Take over | stops the agent, recorded | `NOT_IMPLEMENTED` (agent loop not built) | — | T3-S2 |
+| Gemini latency | under the 8 s limit | flash 21.7 s, flash-lite 1.5 s for a one-word prompt (00:14) | ✗ | README limitation |
 
 ## Part II (from T3-SH1)
 
