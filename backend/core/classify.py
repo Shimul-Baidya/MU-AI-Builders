@@ -127,6 +127,9 @@ def signals(bundle: Bundle) -> list[Signal]:
                               reporter=f.get("reporter"), resource=f.get("resource")))
         elif f.get("resource"):
             out.append(Signal("config_activity", "log", log.id, caller=log.service, resource=f.get("resource")))
+    callers_saw_5xx = {m.labels.get("destination_service") for m in bundle.metrics
+                       if m.name == "istio_requests_total" and m.value and m.labels.get("reporter") == "source"
+                       and str(m.labels.get("response_code", "")).startswith("5")}
     for m in bundle.metrics:
         lab = m.labels
         mode = METRIC_MODES.get(m.name)
@@ -142,6 +145,10 @@ def signals(bundle: Bundle) -> list[Signal]:
             mode = "service_down"
         if m.name.startswith("argocd_") and str(lab.get("self_heal", "")).lower() == "true":
             mode = "controller_self_heal"
+        if (m.name == "istio_requests_total" and lab.get("response_flags") == "-" and m.value
+                and lab.get("reporter") == "destination" and str(lab.get("response_code", "")).startswith("5")
+                and lab.get("destination_service") in callers_saw_5xx):
+            mode = "upstream_error"  # the upstream's own answer: its caller's sidecar saw the same 5xx
         if mode and (m.value or mode in ("pod_not_ready", "service_down")):
             out.append(Signal(mode, "metric", m.id,
                               upstream=host_of(lab.get("cluster") or lab.get("destination_service")
