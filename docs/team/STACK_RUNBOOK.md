@@ -2,10 +2,11 @@
 
 Owner: Nabin (T2-N1, T3-N1, T4-N1). Exact commands to run the platform behind the load balancer, the telemetry stack and the fault tests, plus what to record for `docs/EVIDENCE.md`. Run every command from the repo root.
 
-**Status (4 Dec, 13:10 BST):** the files are written, but **nothing below has been run yet.** The platform files (`stack/compose.platform.yml`, `stack/platform/`, `stack/lb/nginx.platform.conf`, `scripts/kill_one_api.sh`) live on the `devops` branch until they are merged into `main`.
-- The backend (T1-S2) does not exist yet, so R17 cannot run until it does.
-- Nabin's laptop has 8 GB of RAM and little free disk, so the telemetry stack should run on the teammate's laptop with the most RAM.
-- Fill in the "observed" lines as you go.
+**Status (4 Dec, 22:46 BST): sections 2 to 5 were run on Nabin's laptop** (Apple M1, 8 GB RAM, Docker Desktop 29.6.1). The latest runs were on `main` at `b5bd88f`, with the separate worker. The results are in the "Observed" lines below and in `docs/EVIDENCE.md` (EV-12, EV-13). Both stacks together used under 400 MB of memory. The platform files (`stack/compose.platform.yml`, `stack/platform/`, `stack/lb/nginx.platform.conf`, `scripts/kill_one_api.sh`) go on the `dev-ops` branch, then to `main` by PR.
+- **Still waiting (Shimul):**
+  - the live Prometheus, Loki and Tempo adapters (T4-S1). Until then the platform does not read the telemetry stack, so its reaction to the R7 faults cannot be checked;
+  - the platform's own telemetry (T4-S2, section 6). The backend does not send any yet;
+  - a retry on `PRAGMA journal_mode=WAL` (see Troubleshooting). Until then compose starts `api-1` first.
 
 | Section | Requirement | Files |
 |---|---|---|
@@ -40,7 +41,7 @@ What runs:
 |---|---|---|
 | `api-1` | 8001 | `uvicorn app.main:app --host 0.0.0.0 --port 8001` (in `/app/backend`) |
 | `api-2` | 8002 | same, port 8002 |
-| `worker` | none | `python -m worker` |
+| `worker` | none | `python -m worker.run` (the only process that applies actions: `DISPATCH_INLINE=0` on the API instances) |
 | `lb` | 8080 | nginx 1.27.2 with `stack/lb/nginx.platform.conf` |
 
 All three backend processes share the SQLite file on the named volume `platform-data` (`/app/data/platform.db`). `config/` is mounted into the containers, so a `PUT /config/slo` from either instance changes the same files on your laptop.
@@ -57,24 +58,26 @@ docker compose -f stack/compose.platform.yml ps        # api-1 and api-2 should 
 **Check:**
 ```bash
 curl -s localhost:8080/healthz                                   # "lb ok": the balancer itself
-for i in 1 2 3 4; do curl -s -o /dev/null -D - localhost:8080/api/healthz | grep -i x-served-by; done
-# expect the answers to alternate between host.docker.internal:8001 and :8002
-curl -s localhost:8001/api/readyz; echo                          # DB writable, worker heartbeat, breakers
+for i in 1 2 3 4; do curl -s localhost:8080/api/healthz; echo; done
+# expect {"status":"ok","instance":"api-1"} and "api-2" in turn. The backend's X-Served-By header
+# names the instance; nginx's X-Upstream header shows the address it used, e.g. 172.22.0.2:8001.
+curl -s localhost:8001/api/readyz; echo                          # "ready", checks: store, config, worker, llm
+curl -s localhost:8080/api/platform/status; echo                 # worker heartbeat, outbox queue, alerts
 docker compose -f stack/compose.platform.yml logs -f lb          # one line per request, with upstream=
 ```
-Open http://localhost:8080. To use the Vite dev server instead, set `VITE_API_BASE=http://localhost:8080/api` in `frontend/.env.local` and run `npm --prefix frontend run dev`. That needs CORS for `http://localhost:5173` on the backend.
+Open http://localhost:8080. The UI must show live data, not the "mock" source badge: the frontend falls back to mock data when the API is unreachable (`frontend/src/api/client.ts`). To use the Vite dev server instead, set `VITE_API_BASE=http://localhost:8080/api` in `frontend/.env.local` and run `npm --prefix frontend run dev`. The backend allows any origin by default (`CORS_ORIGINS`, default `*`).
 
 **Without Docker for the backend (lighter on RAM).** Run three terminals from `backend/` with the venv active, then nginx alone:
 ```bash
-uvicorn app.main:app --port 8001
-uvicorn app.main:app --port 8002
-python -m worker
+DISPATCH_INLINE=0 uvicorn app.main:app --port 8001
+DISPATCH_INLINE=0 uvicorn app.main:app --port 8002
+python -m worker.run
 docker run --rm -p 8080:8080 \
   -v "$PWD/stack/lb/nginx.platform.conf:/etc/nginx/nginx.conf:ro" \
   -v "$PWD/frontend/dist:/usr/share/nginx/html:ro" \
-  --add-host=host.docker.internal:host-gateway nginx:1.27.2-alpine
+  --add-host=api-1:host-gateway --add-host=api-2:host-gateway nginx:1.27.2-alpine
 ```
-The kill script detects this mode by itself (`--mode host`).
+The kill script detects this mode by itself (`--mode host`). This mode has not been run. On Docker Desktop, `host-gateway` may also add an unreachable IPv6 address. nginx should then log `Network unreachable` for that address and use the IPv4 one, because `proxy_next_upstream_tries 0` lets it try every address.
 
 **Rolling release (14A, optional demo).** Rebuild and restart one instance at a time. The balancer keeps serving from the other:
 ```bash
@@ -88,17 +91,19 @@ docker compose -f stack/compose.platform.yml down        # stop; keeps the datab
 docker compose -f stack/compose.platform.yml down -v     # stop AND delete the database and sim repo
 ```
 
-**Assumptions about the backend** (check against T1-S2 and tell Shimul if they differ):
+**What the compose file relies on in the backend** (checked against `backend/app/main.py` and `backend/adapters/store/sqlite.py` on `main`, 4 Dec 18:30 BST):
 - The app runs from `backend/` and serves everything under `/api`, including `/api/healthz` and `/api/readyz`.
-- It reads `DATABASE_URL`. The compose file sets the absolute `sqlite:////app/data/platform.db`.
-- It finds `config/` and `fixtures/` one level above `backend/`, as in the repo.
+- It reads `DATABASE_URL` (or `DB_PATH`). The compose file sets the absolute `sqlite:////app/data/platform.db`.
+- It finds `config/` and `fixtures/` one level above `backend/` (`CONFIG_DIR` and `FIXTURES_DIR` override this). Both are mounted from the repo, so a `PUT /config/slo` and fixtures regenerated with a new seed are seen without a rebuild.
+- `INSTANCE_ID` names the instance in `/api/healthz` and `/api/platform/status` (`api-1`, `api-2`).
+- `/api/readyz` today checks that the store answers and the config loads. The worker heartbeat and breaker states are planned (T2-S2, T4-S2).
 - If any of these change, edit `stack/compose.platform.yml` only.
 
 ## 3. R17 kill test (T2-N1 done-when, and T4-N1 evidence)
 
 R17 asks: "One API instance killed mid-incident: the balancer stops routing to it within its health-check interval, the UI keeps working, and a replayed action is still applied once."
 
-1. Platform up (section 2). Inject an incident in the Scenario Lab, for example B, and get it to an action that is approved or allowed to run. Note the incident, plan and action IDs.
+1. Platform up (section 2). Inject an incident in the Scenario Lab, for example B, and get it to an action that is approved or allowed to run. Note the incident, plan and action IDs. The action endpoint comes with T2-S2. Until then, skip the IDs and run the kill test without the replay part.
 2. Keep the UI open on http://localhost:8080 in a browser.
 3. Run:
    ```bash
@@ -108,14 +113,65 @@ R17 asks: "One API instance killed mid-incident: the balancer stops routing to i
 
 **Expected:**
 - step 3: `:8001 /api/healthz now 000` (the instance is gone);
-- step 4: `20 ok, 0 failed`. The first probe's `served_by` may list both instances (tried 8001, served by 8002); the rest show only 8002;
+- step 4: `20 ok, 0 failed`. The first probe takes about 1 s and its `via=` lists both addresses (tried :8001, served by :8002); the rest show `served_by=api-2`;
 - step 5: the replay returns `200` with the original result, and the history shows `action_executed=1 action_replayed=1`;
 - step 6: after restore and the 10 s `fail_timeout`, both instances serve again;
 - the UI keeps refreshing throughout, with no "API unreachable" or mock badge.
 
-**How failover works.** nginx open source only has passive health checks. The first request after the kill gets "connection refused" from 8001. nginx immediately retries it on 8002 and stops sending to 8001 for 10 s (`max_fails=1 fail_timeout=10s`). Then one live request tries 8001 again, and is retried on 8002 if 8001 is still down. A POST that never reached 8001 is safe to retry. One that did reach it is not re-sent by nginx, and the idempotency key covers any manual retry.
+**How failover works.** nginx open source only has passive health checks. In compose, nginx reaches the instances by their container IPs. After a kill, the first request's connection to `api-1` gets no answer, so nginx gives up after the 1 s `proxy_connect_timeout`. It retries that request on `api-2` and stops sending to `api-1` for 10 s (`max_fails=1 fail_timeout=10s`). Then one live request tries `api-1` again, and is retried on `api-2` if `api-1` is still down. A POST that never reached `api-1` is safe to retry. One that did reach it is not re-sent by nginx, and the idempotency key covers any manual retry.
 
-Observed: _(paste the script's summary block here and into EVIDENCE.md)_
+**Observed (4 Dec, 22:43 BST, `main` `b5bd88f`, separate worker, with the replay part; EV-12):**
+```
+[1] before the kill
+    :8002 /api/readyz       200 served_by=api-2
+    body: {"status":"ready","instance":"api-2","checks":{"store":"ok","config":"ok","worker":"ok","llm":"closed"}}
+[2] first action submission through the balancer   2026-12-04T16:43:39Z (22:43:39 BST)
+    POST http://localhost:8080/api/incidents/INC-B4A8190A/actions  key=r17-20261204164339
+    -> 202 served_by=api-2 time=0.077374s
+[3] killing api-1   2026-12-04T16:43:41Z (22:43:41 BST)
+    :8001 /api/healthz now  000 served_by=n/a time=0.000312s   (expect 000 = refused)
+[4] probing the balancer 20 times   2026-12-04T16:43:42Z (22:43:42 BST)
+     1  200 served_by=api-2 time=1.018811s
+     2  200 served_by=api-2 time=0.006584s
+     …  (probes 3–20: 200, served_by=api-2, 3–18 ms)
+    result: 20 ok, 0 failed out of 20   (expect 0 failed)
+[5] replaying the same action (same key) after the kill   2026-12-04T16:43:54Z (22:43:54 BST)
+    -> 200 served_by=api-2 time=0.123001s   (expect 200 and the original result)
+    body: {"replayed":true,"original":{"plan_id":"PLAN-1","action_id":"ACT-1","action":"roll_back",…}}
+    history of INC-B4A8190A: action_executed=1 action_replayed=1   (expect 1 and 1)
+[6] restoring api-1   2026-12-04T16:43:56Z (22:43:56 BST)
+    200 served_by=api-2 / api-2 / api-1 / api-2
+```
+The history shows `action_executed` by `worker@worker-1`: the worker applied the action, and the API instances only queued it. In this run nginx still used the old header name, so `via=` is missing above.
+
+Earlier runs:
+- 21:14–21:16 BST on the `backend` branch (`80c21af`, dispatch inside the API instances): same result, also when the killed instance was the one that had run the action.
+- 20:19 BST on `8f6df5d`, with no action endpoint yet: 20 ok, 0 failed.
+
+**Killing the worker (22:45 BST, `b5bd88f`; EV-12).** Approve an action first, as below, then:
+```bash
+docker compose -f stack/compose.platform.yml kill -s SIGKILL worker
+curl -s -X POST localhost:8080/api/incidents/<INC-ID>/actions -H 'content-type: application/json' \
+  -d '{"plan_id":"PLAN-1","action_id":"ACT-1","idempotency_key":"worker-kill-1","actor":"you"}'   # 202, queued
+sleep 20; curl -s localhost:8080/api/readyz; curl -s localhost:8080/api/platform/status
+docker compose -f stack/compose.platform.yml start worker
+```
+Observed:
+- the action was accepted (202) and stayed queued (`pending` 1, oldest 20.1 s); nothing executed;
+- `/api/readyz` said `"degraded"` with `"worker":"stale"`, and the `worker_stalled` alert fired;
+- the UI and `GET /api/incidents` kept answering 200;
+- the same key sent again: 200 `replayed`;
+- once the worker was started, it applied the action once within 1 s. The alert cleared, and readiness was `ready` again.
+
+Preparing the action by hand (what the UI's Approve button sends):
+```bash
+curl -s -X POST localhost:8080/api/replays -H 'content-type: application/json' -d '{"scenario":"A"}'
+curl -s localhost:8080/api/incidents/<INC-ID>        # plan.id, plan.actions[0].id and .args_hash
+curl -s -X POST localhost:8080/api/incidents/<INC-ID>/approvals -H 'content-type: application/json' \
+  -d '{"plan_id":"PLAN-1","action_id":"ACT-1","decision":"approve","args_hash":"<hash>","actor":"you","role":"sre-oncall"}'
+INCIDENT_ID=<INC-ID> PLAN_ID=PLAN-1 ACTION_ID=ACT-1 bash scripts/kill_one_api.sh --restore
+```
+A scenario can be injected only once per data file (the replay is deduplicated). For a second run, use another scenario, or reset the database with `docker compose -f stack/compose.platform.yml down -v`.
 
 ## 4. Telemetry stack and scenario I replay (R7, T3-N1)
 
@@ -146,9 +202,15 @@ At http://localhost:9091, set the evaluation time inside the fixture window (it 
 sum(increase(istio_requests_total{response_flags="UO"}[30m]))
 resets(istio_requests_total{pod!=""}[72h])
 ```
-Expect UO increases near the end of the window and one reset on pod `payments-api-…-x4k2p`. The scrape-gap points are missing on purpose. To see this in Grafana, add a Prometheus data source with URL `http://host.docker.internal:9091`.
+Expect UO increases near the end of the window and one reset on pod `payments-api-…-x4k2p`. The scrape-gap points are missing on purpose. To see this in Grafana, add a Prometheus data source with URL `http://host.docker.internal:9091`. Afterwards: `docker stop prom-backfill`, then delete `scenario-I.om` and `tsdb-I/`.
 
-Observed: _(screenshots or query results with timestamps)_
+**Observed (4 Dec, 20:20–20:22 BST; EV-13):**
+- Replay: the Collector answered 200 for traces and logs.
+- Tempo `{status=error}`: 4 error traces, root service `payments-api`. Tempo keeps every error trace and samples 10 % of the rest, so it held 5 of the fixture's 12 traces.
+- Orphan span: trace `1bacb788…` arrived with its `ledger-service` CLIENT span without a parent.
+- Loki `{service_name="payments-api"}`: 4 of 4 lines ("reset reason: overflow").
+- Grafana's data sources returned the same 4 traces and 4 lines. Prometheus target `otel-collector`: up.
+- Backfill at 2026-12-03 02:04 BST: UO increase over 30 min = 9,200; one reset on `payments-api-7d9f8c6b5-x4k2p`.
 
 ## 5. R7 pipeline faults (T4-N1)
 
@@ -163,7 +225,13 @@ Run each with the platform's live adapters switched on (Config page or `config/a
 
 Stop the extra Collector afterwards with `docker compose -f stack/docker-compose.yml -f stack/faults/docker-compose.faults.yml down` (add `-v` to wipe Prometheus data).
 
-Observed: _(one line per fault: time BST, what the UI showed, screenshot name)_
+**Observed on the stack (4 Dec; EV-13).** The platform's reaction was not tested, because the live adapters do not exist yet (T4-S1).
+- **Split tail sampler (20:22 BST):** all 4 error traces of the `http2` variant arrived incomplete, 2 of 3 spans each. Without `--split`, error traces arrive complete.
+- **Collector outage (20:23:31–20:25:02 BST):**
+  - during it, a replay failed with `Connection refused` and Prometheus showed `otel-collector` down;
+  - at 20:25:07 a replay was accepted again and the target was up;
+  - Tempo's `/ready` answered 503 once during the outage; the cause was not investigated.
+- **Dropped exemplars:** not checked.
 
 ## 6. The platform's own telemetry (R13)
 
@@ -192,4 +260,10 @@ Limitations: passive health checks only (first request after a kill takes up to 
 | Every `/api` call returns 502 | Neither instance is reachable from nginx. Check `docker compose ... ps` and `curl localhost:8001/api/healthz`. On Linux, check that `host.docker.internal` resolves (`extra_hosts` is set). |
 | `database is locked` | Long transactions somewhere. All three processes must use the same volume. Never put the database on a network filesystem. |
 | API container exits at start | Check `docker compose -f stack/compose.platform.yml logs api-1`. The usual cause is a backend import error or a missing `.env` value. |
+| `api-2` exits with `database is locked` at `PRAGMA journal_mode=WAL` | Two instances opened a brand-new database at the same moment. The compose file starts `api-2` and the worker only after `api-1` is healthy. If you start them by hand, start one first. The backend fix is to retry that pragma (Shimul). |
+| `lb` exits with `host not found in upstream "api-1:8001"` | nginx looks the names up once, at start, and a stopped container has no name. Start `api-1` and `api-2` first, then `docker compose -f stack/compose.platform.yml up -d lb`. |
+| nginx logs `Network unreachable` for an IPv6 address | You are using `host.docker.internal` (as in the organisers' `nginx.conf`). Docker 29 maps it to an IPv4 and an unreachable IPv6 address. Use `stack/lb/nginx.platform.conf`, which reaches the instances by service name. |
+| `worker` exits with "No module named worker.__main__" | The command must be `python -m worker.run` (the backend has `backend/worker/run.py`, no `__main__`). |
+| Actions stay "EXECUTING" and `/api/readyz` says `degraded` | The worker is down and actions are waiting in the outbox. `docker compose -f stack/compose.platform.yml start worker`; it applies each queued action once. |
+| UI shows the "mock" source badge | The browser could not reach the API through :8080, so the frontend fell back to mock data. Check `curl localhost:8080/api/healthz`. |
 | Machine slows down | The telemetry stack needs 6–8 GB. Run it only on the laptop with the most RAM. The fixture adapters need no stack at all. |
