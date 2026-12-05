@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from adapters import advanced, notification, skills_md
 from adapters import clock as clocks
 from adapters import live as live_adapters
+from adapters.change.git_log import GitChangeLog
 from adapters.config_yaml import YamlConfig
 from adapters.fixtures import FixtureSource, UnknownScenario, parse
 from adapters.reasoning.fault import FaultReplay
@@ -323,6 +324,17 @@ def telemetry_probe() -> dict:
             "log_query": lambda a: a.query(str(settings.get("log_expression", '{service_name=~".+"}')), start, end, 20),
             "trace_query": lambda a: a.search(start, end, 20)}
     out, down = {}, []
+    source = ports.get("change_event") or "fixtures"
+    if source not in ("fixtures", "git"):
+        raise ApiError(422, "VALIDATION_ERROR", f"change_event: unknown adapter {source!r} (fixtures | git)",
+                       {"port": "change_event"})
+    if source == "git":
+        repo = REPO_ROOT / settings["git_repo"] if settings.get("git_repo") else git_remediation.repo
+        out["change_event"] = GitChangeLog(repo).recent(start, end, 20)
+        if not out["change_event"]["ok"]:
+            down.append("change_event")
+    else:
+        out["change_event"] = {"adapter": "fixtures", "ok": True}
     for port, ask in asks.items():
         try:
             adapter = live_adapters.build(port, ports.get(port), settings)

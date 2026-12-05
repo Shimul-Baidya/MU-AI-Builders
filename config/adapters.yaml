@@ -9,6 +9,7 @@ live:
   lookback_minutes: 1440
   metrics_expression: 'count by (__name__) (last_over_time({__name__=~"envoy_.+"}[7d]))'
   log_expression: '{service_name=~".+"}'
+  # git_repo: path of the repository the change_event `git` adapter reads (default: sim/infra-mesh)
 
 ports:
   metrics_query: fixtures       # fixtures | prometheus
