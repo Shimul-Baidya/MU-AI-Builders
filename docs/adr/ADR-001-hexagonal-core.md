@@ -21,7 +21,7 @@
 2. **The core owns the ports**, defined as `typing.Protocol` classes in `core/ports.py`:
    - driven: `MetricsQuery`, `LogQuery`, `TraceQuery`, `ChangeEventSource`, `Remediation`, `Reasoning`, `Notification`, `AuditStore`, `Clock`;
    - driving: `IncidentCommand`, used by the REST API and therefore by the UI.
-   - Today (4 Dec) one `TelemetrySource` port loads a whole observed window from the fixtures. The three query ports are declared and get their live adapters in T4-S1.
+   - One `TelemetrySource` port loads the observed window the pipeline analyses (from the fixtures). Since 5 Dec the three query ports and ChangeEventSource also have live adapters that answer evidence queries (`/api/telemetry`); they do not yet feed the pipeline.
 3. **Adapters live in `backend/adapters/`**, at least two per telemetry port:
 
    | Port | Adapters |
@@ -63,5 +63,5 @@
 
 - `backend/tests/test_architecture.py` (**exists**) parses every file under `backend/core/` with `ast`. It fails on any import outside the standard library and `core`, including the banned I/O modules and our own `adapters`, `app` and `worker`. A second test proves the checker catches `fastapi`, `sqlite3`, `yaml`, `adapters.store` and `urllib.request`.
 - Before freeze, add `import fastapi` in core on a scratch branch and record the failing run in `docs/EVIDENCE.md` (MASTER_PLAN §8.3).
-- Contract tests per port: the fixture and live adapters return the same shapes, and live tests skip when the stack is down (planned, T4-S4).
-- Live swap demo: change `metrics_query: fixtures` to `prometheus` in the Config page and re-run the same incident (planned, T4-S1).
+- Live adapter tests against a fake HTTP transport and a throwaway Git repository (`tests/unit/test_live_adapters.py`, `test_git_changes.py`, `test_git_pr.py`). Fixture-against-live contract tests per port are still planned (T4-S4).
+- Live swap: change `metrics_query: fixtures` to `prometheus` in `config/adapters.yaml` and call `GET /api/telemetry`. Re-running an incident on live data is not built (T4-S1).
