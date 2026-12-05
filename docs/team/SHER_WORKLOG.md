@@ -210,3 +210,16 @@
 - Acceptance suite on a clean copy of `7333baa` (01:19): 296 passed, 36 skipped, 1 expected failure (#51).
 - README status (nginx and two APIs are built), known limitations and open bugs updated.
 - Prepared the final run for when the Part II and agent work lands: full suite, seed 7, the organisers' checkers and a per-requirement summary, then README results, the final EVIDENCE entry and the T3-SH1/T4-SH1 ticks.
+
+### 05:13–05:30 (5 Dec) · Final checkpoint chunks
+- `backend/tests/acceptance/test_guardrails.py`: 14 checks that faulty model outputs and injected commit and log text change nothing (R16, explain step).
+- Agent skills `ai-guardrails`, `report-defect`, `evidence-entry` in `.claude/skills/`; `docs/AGENTIC_WORKFLOW.md` (what is built and what is not).
+- `main` code plus these checks: 375 passed, 36 skipped, 1 expected failure; seed 7: 310 / 36 / 1.
+- Merge preview with pull requests #63, #67, #68: same counts, `scripts/tests` 44 passed, frontend build OK.
+
+### 05:35–06:20 (5 Dec) · Checkpoint 3 merges checked, final QA pass
+- Tested the backend with the guardrail checks before its merge; fast-forwarded after #67–#69, then after #63 and #70 (`67d47e2`).
+- `main` plus the checks: 451 passed, 19 skipped, 1 expected failure; seed 7 acceptance: 327 passed, 19 skipped, 1 expected failure; `scripts/tests` 48 passed.
+- Browser pass on a separate copy: demo cases, new screens, bug re-tests; scenario R through the API (EV-18).
+- J: reworded the expected-failure reason (team decision). EV-18, README results and limitations, requirement rows, TEST_LOG, T3-SH1 and T4-SH1.
+- Local demo model switched to `gemini-3.5-flash-lite`.

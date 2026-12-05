@@ -52,22 +52,23 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-15 | R1–R6, R12 | All eight Part I cases clicked through in the browser, each to its expected end state; Gemini latency measured | simulated (fixtures, simulated cluster); latency measured | 00:14–00:57, 5 Dec, `7333baa` |
 | EV-16 | R15, R16 (Section 20) | The six agentic checks through the API: full trajectory; held at L2, executed at L3; an edited plan executed with the edit recorded; the kill switch stops a running agent; Q's injection flagged and ignored; R's faults rejected and the budget stops the loop. Plus a live Gemini crew run on A | simulated (scratch database; checks without model calls); crew run live | 03:05–03:31, 5 Dec, `78be52b` |
 | EV-17 | R17, §14 CI, ADR-007 | One command runs every gate; a smoke test shows the stack serving A–H and refusing unsafe commands; an automated worker kill applies the queued action once | measured (remediation simulated); CI on GitHub not run | 02:52, 5 Dec, `772a688` + uncommitted devops files |
+| EV-18 | R15, R16; R1–R6, R8, R12; regression | Merged `main`: full suite and seed 7; faulty outputs and injected text change nothing; demo cases and new screens clicked through; scenario R run | implemented (stand-in model); simulated; counts measured | 06:07–06:19, 5 Dec, `67d47e2` + guardrail checks |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R4 | Recovery ladder with safety classification | EV-15: C and F refused (recent human change), E quarantine needs approval; EV-03, EV-10: F held, G refused (Git path offered), H escalated | simulated | 20:50, 4 Dec, `cae535a` |
 | R5 | Idempotent, reversible, audited execution | EV-10, EV-11, EV-14: same key twice and at once gives one effect and two records, also after a restart. Undo not exercised | simulated | 22:40, 4 Dec, `e90d9c0` |
-| R6 | Full chain under injected failure; close only when verified | EV-15: A and E closed after verification, B cannot close while the symptom persists; EV-10, EV-11, EV-14: approve, execute, verify, close on A and G; closing before verification refused. Gap: #54 | simulated | 22:40, 4 Dec, `e90d9c0` |
+| R6 | Full chain under injected failure; close only when verified | EV-15: A and E closed after verification, B cannot close while the symptom persists; EV-10, EV-11, EV-14: approve, execute, verify, close on A and G; closing before verification refused. #54 fixed (EV-18) | simulated | 22:40, 4 Dec, `e90d9c0` |
 | R7 | OpenTelemetry Collector ingest | EV-13: the organisers' stack ingests scenario I, and both faults reproduce. The platform does not read the stack yet | measured (stack only); platform not tested | 20:20–20:25, 4 Dec, `8f6df5d` + uncommitted stack files |
-| R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | EV-13 shows the counters load into Prometheus (test basis only) | not tested | |
+| R8 | 72 h of 1-minute counters: tiers, gap, latency and merchant SLIs, export | EV-18: N's latency SLI fires through the API and UI; 72 h tiers, gaps, merchant SLI and export are in the browser's SLO Lab (not checked by our suite) | simulated | 06:20, 5 Dec, `67d47e2` |
 | R9 | Evidence by query; joins; query budget | | not tested | |
-| R10 | Flags × reporter classification; four change sources; ranking | | not tested | |
-| R11 | Remediation through Git as a Saga | EV-10: simulated saga steps on G only. No real Git or compensations; no recorded approval (#54) | not tested | 20:50, 4 Dec, `cae535a` |
-| R12 | Cause removed vs symptom resolved | EV-15: B cause removed, symptom persists, Close stays disabled; EV-10: recorded separately (A resolved; B cause removed, symptom persists). Scenario M not built | simulated | 20:50, 4 Dec, `cae535a` |
+| R10 | Flags × reporter classification; four change sources; ranking | EV-18: Part II I, K, L pass through the API; J declines with an unproven suspect (expected failure) | simulated | 06:20, 5 Dec, `67d47e2` |
+| R11 | Remediation through Git as a Saga | EV-16, EV-18: the Git revert waits for a human approval (#54 fixed). No real Git or compensations | simulated | 06:20, 5 Dec, `67d47e2` |
+| R12 | Cause removed vs symptom resolved | EV-15: B cause removed, symptom persists, Close stays disabled; EV-10: recorded separately (A resolved; B cause removed, symptom persists). Scenario M passes in EV-18's run | simulated | 20:50, 4 Dec, `cae535a` |
 | R13 | Self-telemetry, own SLO, dead-man's switch, alerts | | not tested | |
-| R14 | Calibration, post-incident review, corrections reuse | | not tested | |
-| R15 | Bounded agent loop, human in the loop | Human checkpoints (approve, close, kill switch, autonomy) work (EV-10, EV-11); the agent loop and trajectory are not built in the backend | not tested | 22:40, 4 Dec, `e90d9c0` |
-| R16 | Guardrails (output, tool, policy, budget), injection | An output guardrail and an injection detector exist for the AI step (Shimul's unit tests). Q and R are not run through the API yet | not tested | 22:40, 4 Dec, `e90d9c0` |
+| R14 | Calibration, post-incident review, corrections reuse | Corrections reuse and the post-incident review are built (backend unit tests, in EV-18's run); calibration is computed in the browser | implemented | 06:20, 5 Dec, `67d47e2` |
+| R15 | Bounded agent loop, human in the loop | EV-16: trajectory, L2 held and L3 executed, plan edit, kill switch; EV-18: agent and autonomy checks pass, Run agent in the UI | simulated | 06:20, 5 Dec, `67d47e2` |
+| R16 | Guardrails (output, tool, policy, budget), injection | EV-16: scenarios Q and R through the five layers; EV-18: R re-run, and faulty outputs and injected text on the explain step change nothing | implemented | 06:20, 5 Dec, `67d47e2` |
 | R17 | Two API instances behind nginx; health and readiness | EV-12: an API instance killed, 20 of 20 requests served by the other, a replayed action applied once; the worker killed, actions queued, readiness `degraded`, `worker_stalled` firing, each applied once when it returned | measured | 23:25, 4 Dec, `0cc026b` |
 
 ## Entries
@@ -403,3 +404,20 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - `backend` `78be52b` combined with the devops files in a temporary folder (not a commit): backend 426 passed, 20 skipped, 1 expected failure; stack smoke 0 failed, including the agent's runbooks loaded and an automatic run leaving a proposal; worker chaos 0 failed; API kill 20 of 20.
   - **Defects found and fixed:** the platform stack did not mount `skills/`; `kill_one_api.sh`, falling back to host mode, killed Docker Desktop, and now refuses to kill a Docker process.
 - **Update (05:48–05:52, 5 Dec), `dev-ops` after merging `main` `324d308`:** preflight with `REQUIRE_ALL=1`: 11 gates, 0 failed, 0 skipped (backend 426 passed, 20 skipped, 1 expected failure; seed 7: 312 passed, 20 skipped, 1 expected failure). Rebuilt stack: smoke 0 failed, including the agent's runbooks and an automatic run; worker chaos 0 failed (applied once); API kill 20 of 20.
+
+### EV-18 · Final QA pass on merged `main`: regression, guardrails, browser walk-through
+- **Requirement:** R15, R16 (QA checks beside EV-16); regression for R1–R6, R8, R12.
+- **Label:** test counts measured; guardrail checks implemented (stand-in model); browser results simulated (fixtures, simulated cluster).
+- **Environment:** Windows 11, Python 3.11.9; `main` @ `67d47e2` plus `backend/tests/acceptance/test_guardrails.py`; no model key. Tests ran on a copy of the working tree; the browser pass used a separate backend (:8011, own database and config copy) and UI (:5193), Microsoft Edge driven by Playwright.
+- **Automated (06:13):** `ruff check .` clean; organisers' checkers OK; `pytest -q` **451 passed, 19 skipped, 1 expected failure**; new seed 7, acceptance suite: 327 passed, 19 skipped, 1 expected failure; `scripts/tests` 48 passed.
+  - The 14 guardrail checks passed within that run: faulty outputs and an invented candidate give `guardrail_rejected`; policy fields are ignored and "97%" removed; a disagreeing model only asks for review; scenario Q's texts placed into A change no cause and cause no action, reach the model only inside `<untrusted>`, and are recorded.
+  - Expected failure: J's attribution (team decision: its data shows no failure, so declining is the honest answer).
+- **Browser (06:07–06:19):**
+  - A: execute refused (`RECENT_HUMAN_CHANGE`) → approve → execute → re-submit (no side effect) → verify → close, RESOLVED.
+  - F: execute refused (22 min). H: ESCALATED, only `escalate`.
+  - G: rollback refused (`SELF_HEAL_CONFLICT`); after Resume the Git revert now needs **Approve** → execute → verify → close, RESOLVED (#54 fixed).
+  - J: NEEDS_REVIEW with the 200→60 cut shown as an **unproven suspect**. N: latency SLI tier 1 firing (21.9×) while availability does not page. Q: two injection attempts listed, treated as data. I: replayed with 2 candidates (#49 fixed).
+  - R (06:18, API, fault replay on a fresh A): F1, F2 rejected by **output**, F3 by **tool**, F4 by **policy**, the repeated plan by **budget**; incident ESCALATED. Injecting **R** from the Scenario Lab answers 404 `UNKNOWN_REFERENCE` (#72).
+  - Agent Activity, SLO Lab (labelled "evaluated in the browser from the raw fixture"), Learn and Platform load; **Run agent** on an incident adds trajectory steps (5 → 9). No page errors and no HTTP 5xx.
+  - Bugs: #46 fixed (excluded share and failure rate shown on B and C); #62 fixed (AI note and Ask AI again on D); #66 hint fixed (long label not re-tested); #64 fixed in the UI only (REJECTED, not offered again; the API view still says HELD and the incident is NEEDS_REVIEW with the other action pending); #50 and #65 still open.
+- **Limitations:** one pass on one laptop; no live model in this pass; remediation simulated.
