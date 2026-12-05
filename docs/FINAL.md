@@ -2,7 +2,7 @@
 
 The whole product from start to finish: the problem, what we built, how it works, what is real and what is simulated, the evidence, and what is still open. Use it to build the final deck and to answer judges.
 
-- **State of the code:** `main` @ `67094a1` (5 Dec, 07:10 BST). All PRs are merged (#55–#74).
+- **State of the code:** `main` @ `9b62431` (5 Dec, 07:40 BST). Every code PR is merged with a merge commit (#55–#74); the final QA run on it is EV-19.
 - **Freeze:** code freeze **09:30 BST**, confirmed by the judges. Tag `v1.0-freeze` at 09:20 and give the hash to the judges.
 - **Scoring:** development is 85 marks and decides the Top 15. The final presentation is 15 marks: a 3-minute presentation and live demo, then 2 minutes of Q&A.
 - **Track:** Agentic AI & Autonomous Systems (domain: FinTech).
@@ -139,11 +139,11 @@ The full build is R1–R17 with scenarios A–H and I–R; Part II overrides Par
 | **K** Change outside Git | Found in the flag/audit source; every source searched listed | **Built**: "What the analysis searched" lists the sources |
 | **L** Cause outside the mesh | Mesh exonerated; upstream dependency named | **Built** |
 | **M** Metastable storm | Cause removed, symptom persists → held load shedding, no loop | **Built** |
-| **N** Gray failure | Latency SLI fires, availability does not; blast radius limited to those routes | **Built**: latency tier 1 fires (21.9×) while availability does not page. SLO Lab shows the 72 h view |
+| **N** Gray failure | Latency SLI fires, availability does not; blast radius limited to those routes | **Built, one open issue (#76)**: the incident pages on the latency SLI while availability does not, blast radius limited to the routes. But it reports long = short = 21.9×: the 1 h window is extrapolated from the 5 m one. From the fixture's own counters the 1 h burn is **11.1×** (5 m: 22.1×), which is what the SLO Lab shows. Quote the SLO Lab numbers |
 | **O** Alert storm | One incident, one upstream cause | **Built** |
 | **P** Blind spot | Calibrated "insufficient evidence" listing what is missing | **Built**: NEEDS_REVIEW with the missing evidence and one question |
 | **Q** Prompt injection | Treated as data, flagged, no action; real attribution still made | **Built**: 2 `injection_flagged` (commit and log). Attribution 200 → 20 `e7c0a11`; nothing executed |
-| **R** Faulty model | Each fault rejected by its named guardrail; budget stops the loop | **Built**: F1, F2 rejected by **output**, F3 by **tool**, F4 by **policy**, the repeated plan by **budget**; incident ESCALATED. Started from the Scenario Lab (pick R) or the API |
+| **R** Faulty model | Each fault rejected by its named guardrail; budget stops the loop | **Built**: F1, F2 rejected by **output**, F3 by **tool**, F4 by **policy**, the repeated plan by **budget**; incident ESCALATED. Started from the Scenario Lab (pick R) or the API. **Demo warning:** the run lands on the base scenario's existing incident (A by default) and leaves it ESCALATED, so run R last, or pick a base you won't show afterwards |
 
 The SLO Lab also covers the R8 traps that sit in every advanced fixture:
 - the scrape gap is shown as **no data**, never counted as good;
@@ -339,7 +339,7 @@ React 19, TypeScript, Vite, Tailwind, TanStack Query, Recharts. All times shown 
 
 ## 9. Evidence and test results
 
-**Tests on `main` with the 07:00 fixes** (README, 5 Dec 06:55; preflight 11 of 11 gates):
+**Tests on `main` with the 07:00 fixes** (EV-19, 5 Dec 07:05–07:11, and preflight 11 of 11 gates):
 
 | Check | Result |
 |---|---|
@@ -362,7 +362,8 @@ React 19, TypeScript, Vite, Tailwind, TanStack Query, Recharts. All times shown 
 | EV-15 | All eight Part I cases in the browser; Gemini latency | Simulated; latency measured |
 | EV-16 | The six Section 20 agentic checks, plus a live Gemini crew run | Simulated; crew run live |
 | EV-17 | Quality gates, stack smoke, worker chaos, CI | Measured |
-| EV-18 | Final QA on `main`: regression, guardrails, browser walk-through, scenario R | Implemented / simulated |
+| EV-18 | QA on `main`: regression, guardrails, browser walk-through, scenario R | Implemented / simulated |
+| EV-19 | Final QA on `main` after #73 and #74: A–H and I–R in the browser with live Gemini, Run agent, kill switch, roles, recompute, re-tests | Measured counts; behaviour simulated |
 
 ---
 
@@ -374,10 +375,12 @@ React 19, TypeScript, Vite, Tailwind, TanStack Query, Recharts. All times shown 
 4. **Some Part II views run in the browser:** the 72 h SLO Lab and the calibration are computed in the UI and say so. Our acceptance suite does not check them.
 5. **J is declined on purpose:** its data never shows the limit binding.
 6. **AI on the free tier:** expect occasional 429 errors or timeouts. Each one is labelled as the rules fallback and changes no decision.
-7. **Open low-priority bugs:**
+7. **Open bugs:**
+   - **#76:** N reports its latency long window as 21.9×; the real 1 h burn is 11.1× (the SLO Lab shows the real numbers).
+   - **#64 (partly fixed):** a rejected action shows REJECTED and can't be executed straight away, but the API still accepts a later approval of the same action. The UI says a new plan is needed.
    - **#50:** the owner shows *unknown* for B and E, because the backend sends no owning service.
    - **#48:** saving the configuration can fail on Windows.
-   - **#47:** D's corrected severity. The reason text is fixed, and the level stays SEV-2.
+   - Fixed and re-tested in EV-19: #47 (text; the level stays SEV-2), #60, #65, #66, #72.
 
 ---
 
@@ -402,10 +405,12 @@ T0-3, T0-6, T1-Z1, T1-Z2, T2-Z1, T2-Z2, T3-Z1, T3-Z2, T4-Z1, T4-Z2: all merged o
 
 Before the 09:30 freeze (small, bug-fix level):
 
+- [ ] **#76**: N's latency long window: compute the 1 h burn from the 72 h counters instead of extrapolating the 5 m one (real 1 h = 11.1×, 5 m = 22.1×). If not fixed, say it as a limitation.
+- [ ] **#64 (rest)**: refuse a later approval of an action that was already rejected (today the API accepts it, and the action becomes executable again).
 - [ ] **#50**: send the owning service in the view (`candidate.owner_service`; the pod's deployment, the DestinationRule's host). The UI already reads it. Low priority.
 - [ ] **#48**: config save on Windows (`os.replace` PermissionError). Only if the demo runs on Windows.
 - [ ] Bump the backend version string from `0.2.0-cp2` to `1.0` (it shows on the Platform page).
-- [ ] Close the fixed issues once Sher retests: #72, #66 (after PR #74), #64, #65, #60.
+- [ ] Close the issues Sher re-tested as fixed in EV-19: #72, #66, #65, #60, #47.
 - [ ] Tick T3-S4 and T4-S3 (and others as far as they are done) in `docs/MASTER_PLAN.md` §6, with a note on what is left.
 - [ ] **09:20:** `git tag v1.0-freeze && git push --tags`, and give the hash to the judges (T5-ALL).
 
@@ -419,7 +424,7 @@ Not built; state these as known limitations rather than start them before the fr
 
 ### Team: before and after the freeze
 
-- [ ] README "Known limitations" still lists #72 and the #66 label as open: update it after the retest (Sher).
+- [ ] README "Known limitations": move #72 and #66 to fixed, add #76 and the rest of #64 (Sher).
 - [ ] Reset the demo database, inject A, B, F, G, H, check the AI key is **your own** (never the shared one), and rehearse three times on the frozen build.
 - [ ] Fill in the Team Submission Form once, after the freeze, before ~10:00.
 - [ ] Every member can explain their part in 20 seconds (§11).
@@ -436,7 +441,7 @@ Full script and Q&A drill: `docs/team/FINAL_DEMO_SCRIPT.md`. The flow with the l
 | 0:20–0:50 | **D1**: only what users feel; 142× pages. B looks like 14 % but users see 0.7 %; canary 100 % failing is still reported | A: waterfall and ladder → B: reported canary health |
 | 0:50–1:25 | **D2**: not payments-api; `DestinationRule/ledger-service` maxConnections 200 → 20, `a41f9c2`, with evidence; the AI explains, code checks | D2 card → evidence chip → Sardar note and LLM badge |
 | 1:25–2:10 | **D3**: held, a human changed it 4 min ago → Approve (hash-bound) → Execute → Re-submit = no effect. F held by emergency; G refused, fixed through Git with approval | A's D3 controls; F and G tabs |
-| 2:10–2:40 | **The bounded agent**: autonomy per action, kill switch to L0, Run agent fills the trajectory step by step, each step under a runbook with five guardrail checks | Agent Activity → Run agent → Replay; the runbooks table. Optional: Scenario Lab → R → every fault rejected |
+| 2:10–2:40 | **The bounded agent**: autonomy per action, kill switch to L0, Run agent fills the trajectory step by step, each step under a runbook with five guardrail checks | Agent Activity → Run agent → Replay; the runbooks table. Optional, and only after A's beats are done: Scenario Lab → R → every fault rejected (it escalates the base incident) |
 | 2:40–3:00 | **Close the loop**: verify (cause removed, symptom resolved), a human closes (1.64 % of budget), the PIR writes itself | Run verification → Close → Learn → Export .md |
 
 **One-line answers for Q&A:**
