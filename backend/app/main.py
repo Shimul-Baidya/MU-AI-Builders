@@ -32,6 +32,7 @@ from adapters.reasoning.fault import FaultReplay
 from adapters.reasoning.llm_agent import LlmAgent
 from adapters.reasoning.rules import RulesReasoner
 from adapters.reasoning.rules_agent import RulesAgent
+from adapters.remediation.git_pr import GitPrRemediation
 from adapters.remediation.simulated_cluster import SimulatedCluster
 from adapters.store.sqlite import SqliteStore, StoreUnavailable, db_path_from_env
 from adapters.telemetry.otel import OwnTelemetry
@@ -66,6 +67,13 @@ load_env(REPO_ROOT / ".env")  # secrets only from the git-ignored .env; real env
 store = SqliteStore(db_path_from_env(REPO_ROOT / "data" / "ops.db"))
 cluster = SimulatedCluster(store)
 own_telemetry = OwnTelemetry()
+git_remediation = GitPrRemediation(cluster, Path(os.environ.get("SIM_DIR") or REPO_ROOT / "sim") / "infra-mesh")
+
+
+def remediation():
+    """Remediation adapter chosen by config/adapters.yaml (swap by configuration only, Section 19)."""
+    selected = (config.load("adapters").get("ports") or {}).get("remediation")
+    return git_remediation if selected == "git_pr" else cluster
 sardar = Sardar(lambda: store, lambda name: config.load(name))
 REASONERS = {"rules": RulesReasoner()}
 
@@ -957,7 +965,7 @@ def dispatch_pending(worker: str = f"api-inline@{INSTANCE}") -> int:
                 continue
             row = store.incident(iid)
             bundle = bundle_for(row["observation_set_id"])
-            effect = cluster.apply(iid, bundle, p)
+            effect = remediation().apply(iid, bundle, p)
             status = lifecycle.fold(store.stream(iid))
             with store.transaction():
                 if _already_executed(iid, p.get("idempotency_key")):  # a slow twin finished first
