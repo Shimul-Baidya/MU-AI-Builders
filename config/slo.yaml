@@ -67,6 +67,7 @@ counters:                     # R8: 72 h of 1-minute counters
   lookback_hours: 72
   min_requests: 100           # low-traffic guard: below this, do not page
   latency_threshold_ms: 300   # latency SLI: good = bucket le=300
+  latency_objective: 0.99     # latency SLI: 99% of requests at or under the threshold (own burn-rate ladder)
 
 timezone:
   store: UTC

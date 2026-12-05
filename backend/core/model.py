@@ -42,6 +42,20 @@ class MetricSample:
 
 
 @dataclass(frozen=True)
+class Histogram:
+    """A latency histogram from cumulative bucket counters, as per-step increases.
+
+    buckets maps each upper bound as labelled ("100", "300", "+Inf") to one increase per step;
+    None is a step with no data (a scrape gap, or the first step after one), never a zero.
+    """
+
+    name: str
+    labels: dict[str, str]  # without "le"
+    step_seconds: int
+    buckets: dict[str, list[float | None]]
+
+
+@dataclass(frozen=True)
 class LogLine:
     id: str
     ts: datetime | None
@@ -108,6 +122,7 @@ class Bundle:
     spans: list[Span]
     changes: list[ChangeEvent]
     source: str = ""
+    histograms: list[Histogram] = field(default_factory=list)
 
     @property
     def window_seconds(self) -> float:
