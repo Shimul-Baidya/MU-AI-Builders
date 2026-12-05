@@ -55,6 +55,7 @@ Each entry states: **requirement · label · environment · workload · steps ·
 | EV-18 | R15, R16; R1–R6, R8, R12; regression | Merged `main`: full suite and seed 7; faulty outputs and injected text change nothing; demo cases and new screens clicked through; scenario R run | implemented (stand-in model); simulated; counts measured | 06:07–06:19, 5 Dec, `67d47e2` + guardrail checks |
 | EV-19 | R1–R6, R8, R12, R14–R16; regression | Final QA run on merged `main`: full suite, seed 7, every page and the testable features in the browser with live Gemini; #47, #60, #64, #65, #66, #72 re-tested | simulated (fixtures, simulated cluster); test counts measured | 07:01–07:27, 5 Dec, `67094a1` |
 | EV-20 | R7–R9, R11, R13; Section 19 ports | Live query adapters, own telemetry, Git remediation saga, 72 h counter evaluator, Git change events, notifications; two-API stack re-tested | measured (queries, stack tests); simulated (remediation, verification) | 07:55–08:27, 5 Dec, `23281fc` |
+| EV-21 | Regression; R5, R8, R17 (Windows) | Final gates on `main` after #78, and Windows checks: kill switch 5 times, autonomy, saving the SLO config with the UI open; #76 and #64 re-tested | measured (test counts); simulated (behaviour) | 08:55–09:02, 5 Dec, `9190495` |
 | R1 | Indicator, exclusions, budget, two-window burn, objective change | EV-03, EV-06, EV-07 | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R2 | Attribution to object, field, values and change, with evidence | EV-03 (full check on A; evidence links on A–C, E–H) | simulated | 15:41, 4 Dec, `c7d3c6b` |
 | R3 | Blast radius, amplification, severity | EV-03 (severity A–H, amplification D, one-pod radius E) | simulated | 15:41, 4 Dec, `c7d3c6b` |
@@ -459,3 +460,19 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - **Counters on the stack (N):** scrape gap 02 Dec 19:25–19:26 BST as no data; counter reset 11:05 BST; merchant M-1007 firing tiers 2–4 (tier 1 held, too few requests); the payout route held by the low-traffic guard; latency burn 11.0× over 1 h and 21.9× over 5 m, so from the full counters tier 1 is **not** firing and tier 4 is (compare #76).
   - **Latency-queueing variant:** the slow share rises about 9 minutes before the 503 burst, but the tier 1 latency alert (which also needs the 1 h window) starts after it.
 - **Limitations:** incidents are not analysed from live telemetry; the Git "check" is a local diff check, not a CI service; compensations were not forced on the stack; no own SLO, dead-man's switch, query budget or external notification channel; `/slo/advanced/{scenario}` does not exist, so the UI still computes R8 itself; one run on one laptop.
+
+### EV-21 · Final gates on `main` after #78, and the Windows checks
+- **Requirement:** regression; R1 (recompute), R5, R8.
+- **Label:** test counts measured; behaviour simulated.
+- **Environment:** Windows 11, Python 3.11.9, `main` @ `9190495`. Gates on a copy of the working tree with the committed `config/`. Windows checks on a separate backend (:8011, own database, a copy of `config/`, no model key) and UI (:5193), Microsoft Edge driven by Playwright, with a second tab polling the Overview.
+- **Gates (08:55–09:02):** `ruff check .` clean; both organisers' checkers OK; `scripts/tests` 70 passed; `pytest -q` **476 passed, 19 skipped, 1 expected failure** (J); new seed 7, acceptance suite: 327 passed, 19 skipped, 1 expected failure; `npm run build` succeeded.
+- **Windows checks (08:57–08:58):**
+  - Kill switch on and off from the top bar, 5 rounds: **5 of 5** correct.
+  - Autonomy from the top bar, L0, L2, L3, L1, L2, L0, L1: every change stored.
+  - Configuration page, six saves of the objective (99, 99.9, 99.5, 99.9, 99, 99.9) with the UI open: **6 of 6** stored; no mock-data fallback.
+  - No HTTP 5xx and no leftover temporary files in these runs.
+- **Seen outside these runs (#48):** during manual practice on the demo copy the same morning, two half-written settings files (`config/.agent.*.yaml`, 08:37 and 08:46) were left behind, so a settings write can still fail occasionally on Windows.
+- **Still open at 09:02 on `9190495`:**
+  - #76: N still reports latency tier 1 firing with long = short = 21.9×; EV-20's full-counter evaluator gives 11.0× over 1 h.
+  - #64: reject → approve the same action → 200, execute → 202.
+- **Limitations:** one laptop; the late fixes announced for #64, #76 and the bug list had not been merged when this ran.

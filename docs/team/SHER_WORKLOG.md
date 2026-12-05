@@ -228,3 +228,8 @@
 - Full suite on `6c58390`: 455 passed, 19 skipped, 1 expected failure; seed 7: 327 / 19 / 1; `scripts/tests` 70; frontend build on `67094a1`.
 - Browser run of every page and testable feature with live Gemini; re-tests of #47, #60, #64, #65, #66, #72 (EV-19). #64 reported as partly fixed.
 - Code freeze moved to 09:30 (judges, via the team leader); tag at 09:20.
+
+### 08:54–09:07 (5 Dec) · Final gates and Windows checks after #78
+- `main` @ `9190495`: 476 passed, 19 skipped, 1 expected failure; seed 7: 327 / 19 / 1; `scripts/tests` 70; frontend build OK.
+- Windows: kill switch 5 of 5, autonomy, six SLO saves with the UI open; #76 and #64 still open at that commit (EV-21).
+- README status paragraph: the two outdated "not built" items (live telemetry adapters, Git revert) corrected after #78; the limitation bullets came with #79.
