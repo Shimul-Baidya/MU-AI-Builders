@@ -233,3 +233,7 @@
 - `main` @ `9190495`: 476 passed, 19 skipped, 1 expected failure; seed 7: 327 / 19 / 1; `scripts/tests` 70; frontend build OK.
 - Windows: kill switch 5 of 5, autonomy, six SLO saves with the UI open; #76 and #64 still open at that commit (EV-21).
 - README status paragraph: the two outdated "not built" items (live telemetry adapters, Git revert) corrected after #78; the limitation bullets came with #79.
+
+### 09:08–09:15 (5 Dec) · Final run after #79
+- 481 passed, 19 skipped, 1 expected failure; seed 7: 327 / 19 / 1; `scripts/tests` 70.
+- Windows: kill switch 5 of 5, autonomy, six saves; #64 fixed (409), #76 text states the assumption and 11.0x (EV-22). README results, open bugs and frozen-commit row.
