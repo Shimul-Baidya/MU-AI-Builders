@@ -21,6 +21,9 @@ export function adapterInfo(adapter?: string | null): AdapterInfo {
   const fb = /^rules\s*\(\s*fallback\s*:?\s*(.*)\)$/i.exec(a)
   if (fb) return { kind: 'fallback', label: 'RULES FALLBACK', detail: fb[1] || undefined }
   if (/^rules\s*\(\s*AI analysis pending\s*\)$/i.test(a)) return { kind: 'pending', label: 'RULES · AI analysis pending' }
+  // "rules (provider failed: …)" or "(… timeout …)": the model was tried and failed, so it is a fallback too.
+  const failed = /^rules\s*\((.*(fail|timeout|error|unavailable|not configured).*)\)$/i.exec(a)
+  if (failed) return { kind: 'fallback', label: 'RULES FALLBACK', detail: failed[1].replace(/^(provider failed:\s*)+/i, '').trim() || undefined }
   if (/^rules\b/i.test(a)) return { kind: 'rules', label: 'RULES', detail: a.replace(/^rules\s*/i, '').replace(/^\((.*)\)$/, '$1') || undefined }
   if (/^llm\b/i.test(a)) return { kind: 'llm', label: 'LLM' }
   return { kind: 'unknown', label: a }

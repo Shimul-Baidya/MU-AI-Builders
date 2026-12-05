@@ -75,6 +75,7 @@ export function DevComponentsPage() {
           </Panel>
           <Panel title="Agent note">
             <AgentNote text={incidentA.attribution.ai!.narrative} adapter="rules" unknowns={incidentA.attribution.ai!.unknowns} />
+            <AgentNote text={incidentA.attribution.ai!.narrative} adapter="rules (provider failed: provider failed (gemini-3.5-flash: timeout after 8s; gemini-3.5-flash-lite: timeout after 8s))" unknowns={[]} />
           </Panel>
         </div>
         <Panel title="Guard chains (A held, F held ×2, G refused)">
