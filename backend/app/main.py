@@ -34,6 +34,7 @@ from adapters.reasoning.rules import RulesReasoner
 from adapters.reasoning.rules_agent import RulesAgent
 from adapters.remediation.simulated_cluster import SimulatedCluster
 from adapters.store.sqlite import SqliteStore, StoreUnavailable, db_path_from_env
+from adapters.telemetry.otel import OwnTelemetry
 from app.ai import Sardar, load_env
 from core import commands, correlate, learn, lifecycle, verify
 from core.agent import injection
@@ -64,6 +65,7 @@ config = YamlConfig(CONFIG_DIR)
 load_env(REPO_ROOT / ".env")  # secrets only from the git-ignored .env; real environment variables win
 store = SqliteStore(db_path_from_env(REPO_ROOT / "data" / "ops.db"))
 cluster = SimulatedCluster(store)
+own_telemetry = OwnTelemetry()
 sardar = Sardar(lambda: store, lambda name: config.load(name))
 REASONERS = {"rules": RulesReasoner()}
 
@@ -296,7 +298,8 @@ def platform_status():
             "actions": store.count_events(("action_requested", "action_executed", "action_refused",
                                            "action_replayed", "recovery_verified", "verification_failed")),
             "alerts": platform_alerts(),
-            "telemetry": {"adapter": "fixtures", "dir": str(FIXTURES_DIR)}, "reading": slo.get("reading", "part1"),
+            "telemetry": {"adapter": "fixtures", "dir": str(FIXTURES_DIR)},
+            "own_telemetry": own_telemetry.status(), "reading": slo.get("reading", "part1"),
             "incidents": len(store.incidents())}
 
 
@@ -971,6 +974,7 @@ def dispatch_pending(worker: str = f"api-inline@{INSTANCE}") -> int:
                     payload["status"] = lifecycle.transition("EXECUTING", "VERIFYING")
                 store.append(iid, "action_executed", payload, worker, "platform")
                 store.outbox_done(msg["id"])
+            own_telemetry.action_applied(p["action"])
             done += 1
         except Exception as exc:  # leave it for a retry; never lose the message
             store.outbox_done(msg["id"], error=str(exc))
@@ -1006,7 +1010,10 @@ app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", 
 
 @app.middleware("http")
 async def served_by(request: Request, call_next):
+    began = time.monotonic()
     response = await call_next(request)
+    route = getattr(request.scope.get("route"), "path", "unmatched")  # the template, never raw ids
+    own_telemetry.request(request.method, route, response.status_code, (time.monotonic() - began) * 1000)
     response.headers["x-served-by"] = INSTANCE  # shows the balancer spreading requests over instances
     return response
 
