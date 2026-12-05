@@ -18,8 +18,9 @@ AFTER = guard.FREEZE + timedelta(minutes=1)
 
 
 @pytest.mark.parametrize("command", [
-    "git push --force origin main", "git push -f", "git push origin +main", "git rebase origin/main",
-    "git reset --hard HEAD~1", "git clean -fd",
+    "git push --force origin main", "git push -f", "git push origin +main", "git push -fu origin x",
+    "git rebase origin/main", "git -C /repo rebase -i HEAD~3", "cd x && git rebase main",
+    "git reset --hard HEAD~1", "git clean -fd", "git clean -xdf",
     "docker compose -f stack/compose.platform.yml down -v", "docker volume rm cha-bagan-platform_platform-data",
     "docker system prune -af", "rm -rf docs", "rm -rf ~", "cd x && rm -fr data/",
     "cat .env", "grep KEY ../.env", "cp .env /tmp/x", "source .env.local",
@@ -34,6 +35,9 @@ def test_dangerous_commands_are_blocked(command):
     "docker compose -f stack/compose.platform.yml up -d --build",
     "docker compose -f stack/compose.platform.yml down", "bash scripts/kill_one_api.sh --restore",
     "rm -rf frontend/dist", "cat .env.example", "ls -a", "git commit -m 'docs: explain .env handling'",
+    "git pull --rebase", "git pull --rebase origin main", "git -C /repo pull -r", "git pull --ff-only",
+    "git grep -n rebase", "git log --grep rebase", "git commit -m 'why we never rebase'",
+    "git push -u origin dev-ops", "git push --follow-tags",
 ])
 def test_normal_work_is_allowed(command):
     assert guard.decide("Bash", {"command": command}, BEFORE) is None
@@ -50,7 +54,15 @@ def test_code_freeze_blocks_changes_but_not_reading():
     assert guard.decide("Edit", edit, BEFORE) is None
     assert "freeze" in guard.decide("Edit", edit, AFTER)
     assert "freeze" in guard.decide("Bash", {"command": "git push"}, AFTER)
+    assert "freeze" in guard.decide("Bash", {"command": "git -C /repo tag v1.0-freeze"}, AFTER)
+    assert guard.decide("Bash", {"command": "git status && git pull --ff-only"}, AFTER) is None
     assert guard.decide("Read", edit, AFTER) is None
+
+
+def test_freeze_time_is_the_confirmed_one():
+    # the rulebook prints 08:00; the judges confirmed 09:30 on 5 Dec (ADR-007)
+    assert guard.FREEZE == datetime(2026, 12, 5, 9, 30, tzinfo=guard.BST)
+    assert guard.decide("Bash", {"command": "git push"}, datetime(2026, 12, 5, 9, 0, tzinfo=guard.BST)) is None
 
 
 def run_hook(stdin: str):

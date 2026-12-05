@@ -10,7 +10,7 @@
 ## Context
 
 - The team builds this platform with coding agents, and operating it (restarts, kill tests, resets) is work an agent can do too.
-- A mistake there has real cost: a force-push loses teammates' commits, `down -v` deletes the incident history we show as evidence, reading `.env` puts a key into a model's context, and a change after the 08:00 freeze breaks a competition rule.
+- A mistake there has real cost: a force-push loses teammates' commits, `down -v` deletes the incident history we show as evidence, reading `.env` puts a key into a model's context, and a change after the code freeze breaks a competition rule (09:30 on 5 Dec: the rulebook prints 08:00, and the team reports the judges confirmed the later time).
 - `CLAUDE.md` states these rules in text. ADR-003 already says a prompt is not a guardrail.
 
 **This is not the product's agent.** The incident commander's runtime guardrails (R15, R16) live in `backend/core` and are covered by ADR-003. Nothing here adds to them.
