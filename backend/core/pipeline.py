@@ -125,7 +125,9 @@ def latency_view(lat) -> dict | None:
             "good_bucket": f"le={lat.threshold_ms:g}" if lat.threshold_ms else None,
             "decision_window": {"good": lat.good, "total": lat.total, "sli": lat.sli},
             "baseline": lat.baseline, "routes": lat.routes, "missing": lat.missing,
-            "ladder": tiers_view(lat.ladder)}
+            "ladder": [{**row, "measured_burn_long": (lat.measured or {}).get(row["tier"], {}).get("burn_long"),
+                        "measured_burn_short": (lat.measured or {}).get(row["tier"], {}).get("burn_short")}
+                       for row in tiers_view(lat.ladder)]}
 
 
 def _guard_view(g) -> dict:

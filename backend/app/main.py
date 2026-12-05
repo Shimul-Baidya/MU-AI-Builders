@@ -548,11 +548,21 @@ def validate_slo(cfg: dict) -> None:
         raise ApiError(422, "VALIDATION_ERROR", f"invalid SLO configuration: {exc}") from exc
 
 
+def save_config(name: str, data: dict) -> None:
+    """A save that cannot replace the file (Windows, #48) answers a JSON 503, never a bare 500."""
+    from adapters.config_yaml import ConfigBusy
+
+    try:
+        config.save(name, data)
+    except ConfigBusy as exc:
+        raise ApiError(503, "CONFIG_BUSY", str(exc), {"config": name}) from exc
+
+
 @api.put("/config/slo")
 def put_slo(body: JsonBody, request: Request):
     validate_slo(body)
     before = config.load("slo")
-    config.save("slo", body)
+    save_config("slo", body)
     actor = request.headers.get("x-actor", "operator")
     store.append("config", "config_changed",
                  {"name": "slo", "objective": {"from": (before.get("defaults") or {}).get("objective"),
@@ -571,7 +581,7 @@ def _set_autonomy(change: dict, actor: str) -> dict:
     autonomy = agent.setdefault("autonomy", {})
     before = {k: autonomy.get(k) for k in change}
     autonomy.update(change)
-    config.save("agent", agent)
+    save_config("agent", agent)
     store.append("config", "autonomy_changed", {"from": before, "to": change}, actor, "operator")
     return {"autonomy": autonomy.get("default"), "kill_switch": bool(autonomy.get("kill_switch")),
             "effective": "L0" if autonomy.get("kill_switch") else autonomy.get("default")}

@@ -19,6 +19,7 @@ from datetime import datetime
 
 from core.model import Histogram
 from core.slo import burn
+from core.timeutil import duration_seconds
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class LatencyResult:
     ladder: list[burn.TierResult]
     baseline: dict | None = None  # {"good", "total", "slow_share", "minutes"} before the decision window
     missing: str | None = None  # why no SLI could be computed
+    measured: dict | None = None  # tier -> {"burn_long", "burn_short"} on the real windows of the 72 h series
 
     @property
     def sli(self) -> float | None:
@@ -77,6 +79,10 @@ def evaluate(histograms: list[Histogram], *, service: str | None, threshold_ms: 
     step = pairs[0][0].step_seconds or 60
     n = max(1, int(window_seconds // step))
 
+    length = min(len(p[1]) for _, p in pairs)
+    per_step_good = [sum((p[0][-length:][i] or 0.0) for _, p in pairs) for i in range(length)]
+    per_step_total = [sum((p[1][-length:][i] or 0.0) for _, p in pairs) for i in range(length)]
+
     good = total = base_good = base_total = 0.0
     base_minutes = 0
     routes = []
@@ -92,6 +98,21 @@ def evaluate(histograms: list[Histogram], *, service: str | None, threshold_ms: 
     bad = total - good
 
     tiers = burn.evaluate(ladder, round(bad), round(total), window_start, window_seconds, objective, reading)
+    measured: dict[int, dict] = {}
+    for t, spec in zip(tiers, ladder, strict=True):
+        ln, sn = int(duration_seconds(spec["long"]) // step), int(duration_seconds(spec["short"]) // step)
+        if ln > length:
+            continue
+        lg, lt = sum(per_step_good[-ln:]), sum(per_step_total[-ln:])
+        sg, st = sum(per_step_good[-sn:]), sum(per_step_total[-sn:])
+        m = {"burn_long": burn.burn_factor(max(0.0, lt - lg) / lt, objective) if lt else 0.0,
+             "burn_short": burn.burn_factor(max(0.0, st - sg) / st, objective) if st else 0.0}
+        measured[t.tier] = m
+    tiers = [replace(t, assumption=f"{t.assumption}; measured over the real {t.long}: "
+                                   f"{measured[t.tier]['burn_long']:.1f}x")
+             if t.tier in measured and t.burn_long is not None
+             and abs(measured[t.tier]["burn_long"] - t.burn_long) > 0.05 * max(1.0, t.burn_long) else t
+             for t in tiers]
     if total < min_requests:
         guard = f"low-traffic guard: {total:.0f} requests in the window < min_requests {min_requests:g}"
         tiers = [replace(t, state="NOT_FIRING", projected_fire_at=None, assumption=guard)
@@ -100,4 +121,4 @@ def evaluate(histograms: list[Histogram], *, service: str | None, threshold_ms: 
     if base_total:
         baseline = {"good": base_good, "total": base_total, "minutes": base_minutes,
                     "slow_share": max(0.0, 1 - base_good / base_total)}
-    return LatencyResult(threshold_ms, objective, service, good, total, routes, tiers, baseline)
+    return LatencyResult(threshold_ms, objective, service, good, total, routes, tiers, baseline, measured=measured)
