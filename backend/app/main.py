@@ -24,8 +24,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from adapters import advanced, notification, skills_md
+from adapters import clock as clocks
 from adapters import live as live_adapters
-from adapters import skills_md
 from adapters.config_yaml import YamlConfig
 from adapters.fixtures import FixtureSource, UnknownScenario, parse
 from adapters.reasoning.fault import FaultReplay
@@ -37,12 +38,13 @@ from adapters.remediation.simulated_cluster import SimulatedCluster
 from adapters.store.sqlite import SqliteStore, StoreUnavailable, db_path_from_env
 from adapters.telemetry.otel import OwnTelemetry
 from app.ai import Sardar, load_env
-from core import commands, correlate, learn, lifecycle, verify
+from core import commands, correlate, learn, lifecycle, notify, verify
 from core.agent import injection
 from core.agent import loop as agent_loop
 from core.agent import skills as skill_rules
 from core.model import Bundle
 from core.pipeline import Result, args_hash, run
+from core.slo import counters
 from core.slo.exclusions import ConfigError, rules_from_config
 from core.timeutil import duration_seconds
 
@@ -345,6 +347,53 @@ def telemetry():
 def correlation(incident_id: str):
     _, bundle, _, _ = analyse(incident_id)
     return correlate.correlate(bundle)
+
+
+@api.get("/incidents/{incident_id}/slo/counters")
+def slo_counters(incident_id: str, method: str | None = None):
+    """R8: every SLI over the incident's stored counters, evaluated with the live SLO configuration."""
+    _, bundle, _, _ = analyse(incident_id)
+    raw = json.loads(store.observations(store.incident(incident_id)["observation_set_id"])["raw"])
+    if not advanced.is_advanced(raw):
+        raise ApiError(422, "VALIDATION_ERROR", "this incident's observations hold no cumulative counters",
+                       {"incident_id": incident_id})
+    start, step, series = advanced.counter_window(raw)
+    try:
+        result = counters.evaluate(series, start, step, config.load("slo"), method)
+        clock = clocks.build((config.load("adapters").get("ports") or {}).get("clock"), bundle.window_end)
+    except ValueError as exc:
+        raise ApiError(422, "VALIDATION_ERROR", str(exc)) from exc
+    as_of = clock.now()
+    age = (as_of - bundle.window_end).total_seconds()
+    return {**result, "as_of": as_of.isoformat(), "clock": clock.name, "stale": age > max(step, 60) * 5}
+
+
+@api.get("/notifications")
+def notifications(limit: int = 50):
+    events = [e for row in store.incidents() for e in store.stream(row["id"])]
+    return notify.notices(events)[:max(0, min(limit, 200))]
+
+
+_notified: dict[str, int] = {}
+_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def send_notifications() -> int:
+    """Hand each new notice to the Notification adapter, once per process; history is not re-sent."""
+    try:
+        channel = notification.build((config.load("adapters").get("ports") or {}).get("notification"))
+    except ValueError:
+        channel = notification.ConsoleNotification()
+    sent = 0
+    for row in store.incidents():
+        events = [e for e in store.stream(row["id"])
+                  if e["seq"] > _notified.get(row["id"], 0) and e["ts"].replace("Z", "+00:00") >= _started_at]
+        for notice in reversed(notify.notices(events)):
+            channel.send(notice)
+            sent += 1
+        if events:
+            _notified[row["id"]] = events[-1]["seq"]
+    return sent
 
 
 @api.post("/replays", status_code=201)
@@ -821,7 +870,7 @@ def sweep_approval_timeouts(now: datetime | None = None) -> int:
     minutes = float((config.load("agent").get("approvals") or {}).get("timeout_minutes") or 0)
     if minutes <= 0:
         return 0
-    now = now or datetime.now(timezone.utc)
+    now = now or clocks.SystemClock().now()
     escalated = 0
     for row in store.incidents():
         iid = row["id"]
@@ -854,6 +903,7 @@ def housekeeping() -> None:
     if time.monotonic() - _last_sweep[0] >= 15:
         _last_sweep[0] = time.monotonic()
         sweep_approval_timeouts()
+        send_notifications()
 
 
 def agent_background(incident_id: str, name: str, actor: str, role: str | None) -> str | None:
