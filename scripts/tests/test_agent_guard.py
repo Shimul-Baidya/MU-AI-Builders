@@ -20,6 +20,8 @@ AFTER = guard.FREEZE + timedelta(minutes=1)
 @pytest.mark.parametrize("command", [
     "git push --force origin main", "git push -f", "git push origin +main", "git push -fu origin x",
     "git rebase origin/main", "git -C /repo rebase -i HEAD~3", "cd x && git rebase main",
+    "bash -c 'git push --force'", "caffeinate -i bash -c 'cd x; git reset --hard'", "git status\ngit push -f",
+    "(git rebase main)", "if true; then git clean -fd; fi", "bash -c 'cat .env'",
     "git reset --hard HEAD~1", "git clean -fd", "git clean -xdf",
     "docker compose -f stack/compose.platform.yml down -v", "docker volume rm cha-bagan-platform_platform-data",
     "docker system prune -af", "rm -rf docs", "rm -rf ~", "cd x && rm -fr data/",
@@ -38,6 +40,7 @@ def test_dangerous_commands_are_blocked(command):
     "git pull --rebase", "git pull --rebase origin main", "git -C /repo pull -r", "git pull --ff-only",
     "git grep -n rebase", "git log --grep rebase", "git commit -m 'why we never rebase'",
     "git push -u origin dev-ops", "git push --follow-tags",
+    "gh pr create --body 'pulls are fine; git rebase stays blocked'", 'git commit -m "a\ngit push -f is refused"',
 ])
 def test_normal_work_is_allowed(command):
     assert guard.decide("Bash", {"command": command}, BEFORE) is None

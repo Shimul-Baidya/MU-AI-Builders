@@ -25,7 +25,8 @@ WRITE_TOOLS = {"Edit", "Write", "NotebookEdit"}
 FROZEN_PATHS = re.compile(r"(^|/)(backend|frontend|config|stack|scripts|tools|skills|\.github|\.claude)/")
 ENV_FILE = re.compile(r"(^|/)\.env(\.(?!example$)[\w.-]+)?$")
 GIT_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
-WRAPPERS = {"sudo", "command", "time", "env", "nohup", "exec", "caffeinate"}
+WRAPPERS = {"sudo", "command", "time", "env", "nohup", "exec", "caffeinate", "xargs", "then", "do", "else", "{"}
+SHELLS = {"bash", "sh", "zsh"}
 COMMITTING = {"commit", "push", "tag", "merge", "cherry-pick", "revert", "am"}
 
 SHELL_RULES = [
@@ -42,14 +43,25 @@ READERS = {"cat", "head", "tail", "less", "more", "grep", "rg", "sed", "awk", "c
 
 
 def segments(command: str) -> list[list[str]]:
-    """Each simple command of a shell line, as words."""
-    out = []
-    for part in re.split(r"[;&|\n]+", command):
-        try:
-            out.append(shlex.split(part))
-        except ValueError:
-            out.append(part.split())
-    return out
+    """Each simple command of a shell line, as words. Quoted text stays one word, even with ; or newlines in it.
+    What a `bash -c '...'` runs is read as commands too."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|()\n")
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
+    try:
+        tokens = list(lexer)
+    except ValueError:  # unbalanced quotes: fall back to the stricter plain split
+        tokens = re.sub(r"[;&|()\n]+", " ; ", command).split()
+    out: list[list[str]] = [[]]
+    for token in tokens:
+        if token and not token.strip(";&|()\n"):
+            out.append([])
+        else:
+            out[-1].append(token)
+    for words in list(out):
+        for i, word in enumerate(words[:-2]):
+            if word.rsplit("/", 1)[-1] in SHELLS and re.fullmatch(r"-\w*c", words[i + 1]):
+                out += segments(words[i + 2])
+    return [words for words in out if words]
 
 
 def git_calls(command: str) -> list[tuple[str, list[str]]]:
