@@ -129,6 +129,12 @@ def _change(n: int, c: dict) -> ChangeEvent:
         merged_by=c.get("merged_by"), extra={k: v for k, v in c.items() if k not in known})
 
 
+def counter_window(data: dict) -> tuple[datetime, int, list[dict]]:
+    """(start, step seconds, raw cumulative series) for the R8 evaluator (core/slo/counters.py)."""
+    window = data["window"]
+    return parse_ts(window["start"]), int(window.get("step_seconds", 60)), list(data.get("counters") or [])
+
+
 def parse_advanced(data: dict, source: str = "") -> Bundle:
     window = data["window"]
     start, end = parse_ts(window["start"]), parse_ts(window["end"])

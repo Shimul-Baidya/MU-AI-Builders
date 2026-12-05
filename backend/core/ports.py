@@ -40,22 +40,47 @@ class Clock(Protocol):
     def now(self) -> datetime: ...
 
 
-class MetricsQuery(Protocol): ...
+class MetricsQuery(Protocol):
+    name: str
+
+    def query(self, expression: str) -> dict[str, Any]:
+        """{adapter, ok, query, series: [{labels, value}], error}. Never raises: a failed backend is a gap."""
+        ...
 
 
-class LogQuery(Protocol): ...
+class LogQuery(Protocol):
+    name: str
+
+    def query(self, expression: str, start: datetime, end: datetime, limit: int = 100) -> dict[str, Any]:
+        """{adapter, ok, query, lines: [{ts_ns, labels, line, untrusted}], error}."""
+        ...
 
 
-class TraceQuery(Protocol): ...
+class TraceQuery(Protocol):
+    name: str
+
+    def search(self, start: datetime, end: datetime, limit: int = 20) -> dict[str, Any]:
+        """{adapter, ok, traces: [{trace_id, service, name, duration_ms}], error}."""
+        ...
 
 
-class ChangeEventSource(Protocol): ...
+class ChangeEventSource(Protocol):
+    name: str
+
+    def recent(self, start: datetime, end: datetime, limit: int = 20) -> dict[str, Any]:
+        """{adapter, ok, changes: [{commit_sha, author, committed_at, message, files, untrusted}], error}."""
+        ...
 
 
 class Remediation(Protocol): ...
 
 
-class Notification(Protocol): ...
+class Notification(Protocol):
+    name: str
+
+    def send(self, notice: dict) -> None:
+        """Best effort: never raises."""
+        ...
 
 
 class IncidentCommand(Protocol): ...

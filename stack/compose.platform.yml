@@ -50,6 +50,10 @@ x-backend: &backend
     # R17: only the separate worker applies queued actions. With "1" each API instance would also
     # dispatch in process (the backend's default for a laptop without the worker).
     DISPATCH_INLINE: "0"
+    # Live query adapters (config/adapters.yaml) reach the organisers' telemetry stack on the host.
+    PROMETHEUS_URL: http://host.docker.internal:9090
+    LOKI_URL: http://host.docker.internal:3100
+    TEMPO_URL: http://host.docker.internal:3200
   volumes:
     - platform-data:/app/data                    # shared SQLite file (WAL needs one host, not a network FS)
     - platform-sim:/app/sim                      # simulated infra Git repo (sim/infra-mesh)
@@ -118,7 +122,10 @@ services:
       - ./lb/nginx.platform.conf:/etc/nginx/nginx.conf:ro
       - ../frontend/dist:/usr/share/nginx/html:ro   # the UI build; empty until you build it
     # nginx reaches api-1 and api-2 by service name on the compose network.
-    depends_on: [api-1, api-2]
+    # restart: nginx resolves the names once, so it must restart when an API container is recreated
+    depends_on:
+      api-1: { condition: service_started, restart: true }
+      api-2: { condition: service_started, restart: true }
 
 # No restart policy on the API instances on purpose: the R17 kill test must leave the
 # killed instance down until scripts/kill_one_api.sh --restore (or `start api-1`) brings it back.

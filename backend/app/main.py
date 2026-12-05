@@ -14,7 +14,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
@@ -24,22 +24,28 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from adapters import skills_md
+from adapters import advanced, notification, skills_md
+from adapters import clock as clocks
+from adapters import live as live_adapters
+from adapters.change.git_log import GitChangeLog
 from adapters.config_yaml import YamlConfig
 from adapters.fixtures import FixtureSource, UnknownScenario, parse
 from adapters.reasoning.fault import FaultReplay
 from adapters.reasoning.llm_agent import LlmAgent
 from adapters.reasoning.rules import RulesReasoner
 from adapters.reasoning.rules_agent import RulesAgent
+from adapters.remediation.git_pr import GitPrRemediation
 from adapters.remediation.simulated_cluster import SimulatedCluster
 from adapters.store.sqlite import SqliteStore, StoreUnavailable, db_path_from_env
+from adapters.telemetry.otel import OwnTelemetry
 from app.ai import Sardar, load_env
-from core import commands, learn, lifecycle, verify
+from core import commands, correlate, learn, lifecycle, notify, verify
 from core.agent import injection
 from core.agent import loop as agent_loop
 from core.agent import skills as skill_rules
 from core.model import Bundle
 from core.pipeline import Result, args_hash, run
+from core.slo import counters
 from core.slo.exclusions import ConfigError, rules_from_config
 from core.timeutil import duration_seconds
 
@@ -63,6 +69,14 @@ config = YamlConfig(CONFIG_DIR)
 load_env(REPO_ROOT / ".env")  # secrets only from the git-ignored .env; real environment variables win
 store = SqliteStore(db_path_from_env(REPO_ROOT / "data" / "ops.db"))
 cluster = SimulatedCluster(store)
+own_telemetry = OwnTelemetry()
+git_remediation = GitPrRemediation(cluster, Path(os.environ.get("SIM_DIR") or REPO_ROOT / "sim") / "infra-mesh")
+
+
+def remediation():
+    """Remediation adapter chosen by config/adapters.yaml (swap by configuration only, Section 19)."""
+    selected = (config.load("adapters").get("ports") or {}).get("remediation")
+    return git_remediation if selected == "git_pr" else cluster
 sardar = Sardar(lambda: store, lambda name: config.load(name))
 REASONERS = {"rules": RulesReasoner()}
 
@@ -295,8 +309,103 @@ def platform_status():
             "actions": store.count_events(("action_requested", "action_executed", "action_refused",
                                            "action_replayed", "recovery_verified", "verification_failed")),
             "alerts": platform_alerts(),
-            "telemetry": {"adapter": "fixtures", "dir": str(FIXTURES_DIR)}, "reading": slo.get("reading", "part1"),
+            "telemetry": {"adapter": "fixtures", "dir": str(FIXTURES_DIR)},
+            "own_telemetry": own_telemetry.status(), "reading": slo.get("reading", "part1"),
             "incidents": len(store.incidents())}
+
+
+def telemetry_probe() -> dict:
+    """R7/R9: ask each telemetry port that is switched to a live adapter; a failure is a labelled gap."""
+    cfg = config.load("adapters")
+    ports, settings = cfg.get("ports") or {}, cfg.get("live") or {}
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(minutes=float(settings.get("lookback_minutes", 60)))
+    asks = {"metrics_query": lambda a: a.query(str(settings.get("metrics_expression", "up"))),
+            "log_query": lambda a: a.query(str(settings.get("log_expression", '{service_name=~".+"}')), start, end, 20),
+            "trace_query": lambda a: a.search(start, end, 20)}
+    out, down = {}, []
+    source = ports.get("change_event") or "fixtures"
+    if source not in ("fixtures", "git"):
+        raise ApiError(422, "VALIDATION_ERROR", f"change_event: unknown adapter {source!r} (fixtures | git)",
+                       {"port": "change_event"})
+    if source == "git":
+        repo = REPO_ROOT / settings["git_repo"] if settings.get("git_repo") else git_remediation.repo
+        out["change_event"] = GitChangeLog(repo).recent(start, end, 20)
+        if not out["change_event"]["ok"]:
+            down.append("change_event")
+    else:
+        out["change_event"] = {"adapter": "fixtures", "ok": True}
+    for port, ask in asks.items():
+        try:
+            adapter = live_adapters.build(port, ports.get(port), settings)
+        except ValueError as exc:
+            raise ApiError(422, "VALIDATION_ERROR", str(exc), {"port": port}) from exc
+        if adapter is None:
+            out[port] = {"adapter": "fixtures", "ok": True}
+            continue
+        out[port] = ask(adapter)
+        if not out[port]["ok"]:
+            down.append(port)
+    return {"ports": out, "mode": "degraded" if down else "ok", "gaps": down,
+            "note": "live adapters answer evidence queries; incidents are analysed from the replayed window"}
+
+
+@api.get("/telemetry")
+def telemetry():
+    return telemetry_probe()
+
+
+@api.get("/incidents/{incident_id}/correlation")
+def correlation(incident_id: str):
+    _, bundle, _, _ = analyse(incident_id)
+    return correlate.correlate(bundle)
+
+
+@api.get("/incidents/{incident_id}/slo/counters")
+def slo_counters(incident_id: str, method: str | None = None):
+    """R8: every SLI over the incident's stored counters, evaluated with the live SLO configuration."""
+    _, bundle, _, _ = analyse(incident_id)
+    raw = json.loads(store.observations(store.incident(incident_id)["observation_set_id"])["raw"])
+    if not advanced.is_advanced(raw):
+        raise ApiError(422, "VALIDATION_ERROR", "this incident's observations hold no cumulative counters",
+                       {"incident_id": incident_id})
+    start, step, series = advanced.counter_window(raw)
+    try:
+        result = counters.evaluate(series, start, step, config.load("slo"), method)
+        clock = clocks.build((config.load("adapters").get("ports") or {}).get("clock"), bundle.window_end)
+    except ValueError as exc:
+        raise ApiError(422, "VALIDATION_ERROR", str(exc)) from exc
+    as_of = clock.now()
+    age = (as_of - bundle.window_end).total_seconds()
+    return {**result, "as_of": as_of.isoformat(), "clock": clock.name, "stale": age > max(step, 60) * 5}
+
+
+@api.get("/notifications")
+def notifications(limit: int = 50):
+    events = [e for row in store.incidents() for e in store.stream(row["id"])]
+    return notify.notices(events)[:max(0, min(limit, 200))]
+
+
+_notified: dict[str, int] = {}
+_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def send_notifications() -> int:
+    """Hand each new notice to the Notification adapter, once per process; history is not re-sent."""
+    try:
+        channel = notification.build((config.load("adapters").get("ports") or {}).get("notification"))
+    except ValueError:
+        channel = notification.ConsoleNotification()
+    sent = 0
+    for row in store.incidents():
+        events = [e for e in store.stream(row["id"])
+                  if e["seq"] > _notified.get(row["id"], 0) and e["ts"].replace("Z", "+00:00") >= _started_at]
+        for notice in reversed(notify.notices(events)):
+            channel.send(notice)
+            sent += 1
+        if events:
+            _notified[row["id"]] = events[-1]["seq"]
+    return sent
 
 
 @api.post("/replays", status_code=201)
@@ -773,7 +882,7 @@ def sweep_approval_timeouts(now: datetime | None = None) -> int:
     minutes = float((config.load("agent").get("approvals") or {}).get("timeout_minutes") or 0)
     if minutes <= 0:
         return 0
-    now = now or datetime.now(timezone.utc)
+    now = now or clocks.SystemClock().now()
     escalated = 0
     for row in store.incidents():
         iid = row["id"]
@@ -806,6 +915,7 @@ def housekeeping() -> None:
     if time.monotonic() - _last_sweep[0] >= 15:
         _last_sweep[0] = time.monotonic()
         sweep_approval_timeouts()
+        send_notifications()
 
 
 def agent_background(incident_id: str, name: str, actor: str, role: str | None) -> str | None:
@@ -917,7 +1027,7 @@ def dispatch_pending(worker: str = f"api-inline@{INSTANCE}") -> int:
                 continue
             row = store.incident(iid)
             bundle = bundle_for(row["observation_set_id"])
-            effect = cluster.apply(iid, bundle, p)
+            effect = remediation().apply(iid, bundle, p)
             status = lifecycle.fold(store.stream(iid))
             with store.transaction():
                 if _already_executed(iid, p.get("idempotency_key")):  # a slow twin finished first
@@ -934,6 +1044,7 @@ def dispatch_pending(worker: str = f"api-inline@{INSTANCE}") -> int:
                     payload["status"] = lifecycle.transition("EXECUTING", "VERIFYING")
                 store.append(iid, "action_executed", payload, worker, "platform")
                 store.outbox_done(msg["id"])
+            own_telemetry.action_applied(p["action"])
             done += 1
         except Exception as exc:  # leave it for a retry; never lose the message
             store.outbox_done(msg["id"], error=str(exc))
@@ -969,7 +1080,10 @@ app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", 
 
 @app.middleware("http")
 async def served_by(request: Request, call_next):
+    began = time.monotonic()
     response = await call_next(request)
+    route = getattr(request.scope.get("route"), "path", "unmatched")  # the template, never raw ids
+    own_telemetry.request(request.method, route, response.status_code, (time.monotonic() - began) * 1000)
     response.headers["x-served-by"] = INSTANCE  # shows the balancer spreading requests over instances
     return response
 
