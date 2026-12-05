@@ -138,7 +138,8 @@ def test_I_pool_commit_chosen_with_the_discriminator_named(replays):
 @pytest.mark.xfail(strict=False, reason=(
     "J's counters never show the limit binding (overflow 0 throughout, traces all 200, no logs), so the "
     "platform declines (NEEDS_REVIEW) rather than claim a mechanism it cannot see; choosing the old cut "
-    "would cite evidence that is not there. Team decision pending"))
+    "would cite evidence that is not there. Decided by the team (5 Dec): this stays an expected "
+    "failure; the cut is listed as an unproven suspect for a human, neither chosen nor ruled out"))
 def test_J_old_cut_chosen_and_recent_commit_explicitly_ruled_out(replays):
     doc, view = advanced(replays, "J")
     cut = o2.pool_cuts(doc)[0]
