@@ -50,7 +50,7 @@ SKILLS_DIR = Path(os.environ.get("SKILLS_DIR") or REPO_ROOT / "skills")  # the a
 READINGS = ("part1", "corrected")
 JsonBody = Annotated[dict, Body(...)]
 INSTANCE = os.environ.get("INSTANCE_ID") or f"{socket.gethostname()}-{os.getpid()}"  # two instances, two names
-VERSION = "0.2.0-cp2"
+VERSION = "1.0.0"
 
 
 class ApiError(Exception):
