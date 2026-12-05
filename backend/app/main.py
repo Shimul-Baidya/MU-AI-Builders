@@ -14,7 +14,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
@@ -24,6 +24,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from adapters import live as live_adapters
 from adapters import skills_md
 from adapters.config_yaml import YamlConfig
 from adapters.fixtures import FixtureSource, UnknownScenario, parse
@@ -34,7 +35,7 @@ from adapters.reasoning.rules_agent import RulesAgent
 from adapters.remediation.simulated_cluster import SimulatedCluster
 from adapters.store.sqlite import SqliteStore, StoreUnavailable, db_path_from_env
 from app.ai import Sardar, load_env
-from core import commands, learn, lifecycle, verify
+from core import commands, correlate, learn, lifecycle, verify
 from core.agent import injection
 from core.agent import loop as agent_loop
 from core.agent import skills as skill_rules
@@ -297,6 +298,42 @@ def platform_status():
             "alerts": platform_alerts(),
             "telemetry": {"adapter": "fixtures", "dir": str(FIXTURES_DIR)}, "reading": slo.get("reading", "part1"),
             "incidents": len(store.incidents())}
+
+
+def telemetry_probe() -> dict:
+    """R7/R9: ask each telemetry port that is switched to a live adapter; a failure is a labelled gap."""
+    cfg = config.load("adapters")
+    ports, settings = cfg.get("ports") or {}, cfg.get("live") or {}
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(minutes=float(settings.get("lookback_minutes", 60)))
+    asks = {"metrics_query": lambda a: a.query(str(settings.get("metrics_expression", "up"))),
+            "log_query": lambda a: a.query(str(settings.get("log_expression", '{service_name=~".+"}')), start, end, 20),
+            "trace_query": lambda a: a.search(start, end, 20)}
+    out, down = {}, []
+    for port, ask in asks.items():
+        try:
+            adapter = live_adapters.build(port, ports.get(port), settings)
+        except ValueError as exc:
+            raise ApiError(422, "VALIDATION_ERROR", str(exc), {"port": port}) from exc
+        if adapter is None:
+            out[port] = {"adapter": "fixtures", "ok": True}
+            continue
+        out[port] = ask(adapter)
+        if not out[port]["ok"]:
+            down.append(port)
+    return {"ports": out, "mode": "degraded" if down else "ok", "gaps": down,
+            "note": "live adapters answer evidence queries; incidents are analysed from the replayed window"}
+
+
+@api.get("/telemetry")
+def telemetry():
+    return telemetry_probe()
+
+
+@api.get("/incidents/{incident_id}/correlation")
+def correlation(incident_id: str):
+    _, bundle, _, _ = analyse(incident_id)
+    return correlate.correlate(bundle)
 
 
 @api.post("/replays", status_code=201)

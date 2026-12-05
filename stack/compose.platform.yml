@@ -50,6 +50,10 @@ x-backend: &backend
     # R17: only the separate worker applies queued actions. With "1" each API instance would also
     # dispatch in process (the backend's default for a laptop without the worker).
     DISPATCH_INLINE: "0"
+    # Live query adapters (config/adapters.yaml) reach the organisers' telemetry stack on the host.
+    PROMETHEUS_URL: http://host.docker.internal:9090
+    LOKI_URL: http://host.docker.internal:3100
+    TEMPO_URL: http://host.docker.internal:3200
   volumes:
     - platform-data:/app/data                    # shared SQLite file (WAL needs one host, not a network FS)
     - platform-sim:/app/sim                      # simulated infra Git repo (sim/infra-mesh)

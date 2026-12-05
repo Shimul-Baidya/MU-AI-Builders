@@ -2,6 +2,14 @@
 # The Reasoning adapter is selected in config/agent.yaml (reasoning.adapter).
 fixtures_dir: fixtures
 
+# Live query adapters (used only for a port set to its live name below). URLs can be overridden by
+# PROMETHEUS_URL, LOKI_URL and TEMPO_URL. Queries are fixed here: a caller cannot send its own.
+live:
+  timeout_seconds: 3
+  lookback_minutes: 1440
+  metrics_expression: 'count by (__name__) (last_over_time({__name__=~"envoy_.+"}[7d]))'
+  log_expression: '{service_name=~".+"}'
+
 ports:
   metrics_query: fixtures       # fixtures | prometheus
   log_query: fixtures           # fixtures | loki
