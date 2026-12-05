@@ -5,6 +5,8 @@
 Organized by MU CSE Society | MU CSE Fest 2026  
 Metropolitan University Campus, Sylhet | 4–5 December 2026  
 
+> **Team note (not part of the official rulebook):** the code freeze below says 8:00 AM. It was moved to **9:30 AM BST, 5 December**, confirmed by the judges to Shimul (Team Leader) at about 05:50 BST on 5 Dec. The official text is left unchanged.
+
 ---
 
 ## OFFICIAL HACKATHON RULEBOOK
