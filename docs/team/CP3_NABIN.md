@@ -58,7 +58,7 @@ Nothing in this plan adds to or replaces the product's runtime guardrails.
 New: `.claude/`, `.github/workflows/ci.yml`, `scripts/preflight.sh`, `scripts/secret_scan.py`, `scripts/smoke_stack.py`, `scripts/chaos_worker.py`, `scripts/tests/`, `docs/adr/ADR-007-guardrails-for-repo-agents.md`, `docs/team/CP3_NABIN.md`.
 Changed: `stack/compose.platform.yml`, `docs/EVIDENCE.md`, `docs/c4.md`, `docs/adr/README.md`, `docs/team/STACK_RUNBOOK.md`, `docs/team/NABIN_WORKLOG.md`, `docs/MASTER_PLAN.md`.
 
-- Commit and merge **before the 05:45 feature freeze**. After 08:00 nothing in code or config may change.
+- Commit and merge **before the 05:45 feature freeze**. After the freeze (09:30, confirmed by the judges) nothing in code or config may change.
 - After pushing, open the Actions tab and check that `ci` is green before claiming it.
 - Tell teammates: the repo now has a Claude Code hook that blocks force-push, rebase, reading `.env` and similar.
 
