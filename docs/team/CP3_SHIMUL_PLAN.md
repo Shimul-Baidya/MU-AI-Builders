@@ -141,3 +141,20 @@ Cut order if behind: C8 → C7 → C4's critic role. Never cut: C1, C2, C3.
   - Test: D declines → a service owner corrects it to its retry change → the same failure observed again is **ATTRIBUTED** to that change, citing the first incident.
 - **Post-incident review:** `GET /incidents/{id}/pir`, built by `core/learn.review()` (pure) from the event stream. It has impact, cause, minutes to each milestone, agent steps and guardrail holds, a BST timeline (each line one event) and lessons, plus a `markdown` rendering. 404 for an unknown incident.
 - **Not built:** calibration scoring. The organisers hold the ground truth.
+
+### C10 · N's latency SLI and J's unproven suspect: done (06:00), 437 passed, 1 xfail
+- **Latency SLI (R8, scenario N):**
+  - Histograms come from the `*_bucket` counters (`Histogram` in `core/model.py`), stored as per-minute increases. A reset counts from zero; a gap is no data.
+  - `core/slo/latency.py` defines good = bucket `le=counters.latency_threshold_ms` and total = `+Inf`. The objective is `counters.latency_objective` (0.99, the value Ziad's SLO Lab assumes).
+  - The ladder is evaluated exactly like the availability ladder of the same incident (same window, same `reading`), so "latency fires, availability does not" compares like with like. The rest of the 72 h is shown as the baseline (about 1 % of requests slower than 300 ms).
+  - Why not every tier over the full 72 h: at 0.99, normal traffic burns at 0.97–1.03x in every fixture, so tier 4 (factor 1) would page on noise in 10 of 19 fixtures. With the same-window rule, only the four real latency incidents fire: L, N, latency-queueing and outlier-partial.
+  - The low-traffic guard (`counters.min_requests`) applies. A missing bucket or missing config is stated, never guessed.
+  - Severity: when latency fires and availability does not, the incident is SEV-1 with the reason "latency SLI tier 1 firing … 21.9 % of requests slower than 300 ms … availability is not paging".
+  - Shown in the view as `indicator.latency` (ladder, decision window, per-route SLIs with the slowest first, baseline). The `indicator_computed` event records `latency_sli` and `latency_firing_tiers`.
+  - Tests: `test_latency` (8). N's acceptance check now passes (Part II: 16 passed, 1 xfail).
+- **J, unproven suspect** (Sher's suggestion, team decision 5 Dec):
+  - J's 200→60 limit cut on a service the edge calls is no longer "ruled out". The data never shows it binding (overflow 0, 5xx 0), so it is listed in `attribution.suspects` and named in the question ("Unproven suspect: … Confirm or rule it out").
+  - The status stays NEEDS_REVIEW and the J acceptance check stays xfail.
+  - Found by content: a mesh object, a limit field whose value went down, and a service the edge calls. Test: `test_suspects`.
+- **Team skills:** `backend-done` and `new-seed-check` now use repo-root paths (`backend/tests/test_architecture.py`, `backend/tools/judge_check.sh`), so Nabin's skill checker passes.
+- **New seed (seed 7):** 309 passed, 21 skipped, 1 xfail. Only the 2 checks that pin the original SHA fail, as designed.

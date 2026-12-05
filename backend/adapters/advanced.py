@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from core.model import Bundle, ChangeEvent, LogLine, MetricSample, RequestObs, Span
+from core.model import Bundle, ChangeEvent, Histogram, LogLine, MetricSample, RequestObs, Span
 from core.timeutil import parse_ts
 
 DECISION_WINDOW_MINUTES = 5  # the same width as Part I's observation window
@@ -46,6 +46,36 @@ def increase(values: list, first: int, last: int, kind: str = "counter") -> floa
             total += v - prev if v >= prev else v
         prev = v
     return total
+
+
+def step_increases(values: list) -> list[float | None]:
+    """One increase per step. A drop is a reset (count from zero). None is a gap: no data, and the
+    increase across the gap is not counted either (it cannot be placed in a minute)."""
+    out: list[float | None] = []
+    prev = None
+    for v in values:
+        if v is None:
+            out.append(None)
+            prev = None
+            continue
+        out.append(None if prev is None else float(v - prev if v >= prev else v))
+        prev = v
+    return out
+
+
+def _histograms(counters: list[dict], step_seconds: int) -> list[Histogram]:
+    """Cumulative *_bucket counters with an "le" label, grouped by series (all labels but "le")."""
+    groups: dict[tuple, dict] = {}
+    for s in counters:
+        labels = {k: str(v) for k, v in (s.get("labels") or {}).items()}
+        if not str(s.get("name", "")).endswith("_bucket") or "le" not in labels:
+            continue
+        le = labels.pop("le")
+        key = (s["name"], tuple(sorted(labels.items())))
+        g = groups.setdefault(key, {"labels": labels, "buckets": {}})
+        g["buckets"][le] = step_increases(s.get("values") or [])
+    return [Histogram(name=name.removesuffix("_bucket"), labels=g["labels"], step_seconds=step_seconds,
+                      buckets=g["buckets"]) for (name, _), g in groups.items()]
 
 
 def _otlp_value(v: dict):
@@ -184,4 +214,5 @@ def parse_advanced(data: dict, source: str = "") -> Bundle:
                            "points": points, "derived_requests": total}
     return Bundle(scenario=letter, title=str(data.get("title", "")), window_start=w_start, window_end=w_end,
                   requests_per_second=total / span_seconds, context=context, requests=requests, metrics=metrics,
-                  logs=logs, spans=spans, changes=changes, source=source)
+                  logs=logs, spans=spans, changes=changes, source=source,
+                  histograms=_histograms(data.get("counters") or [], int(step.total_seconds())))

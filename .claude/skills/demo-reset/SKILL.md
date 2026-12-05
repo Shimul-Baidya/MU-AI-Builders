@@ -5,18 +5,15 @@ description: Reset the demo laptop to a clean, known state before a judging slot
 # Demo reset
 
 ## Steps (from the repo root)
-1. Stop the backend (Ctrl+C). Find the demo database: `DATABASE_URL` in `.env` (for example
+1. Stop the backend (Ctrl+C). The demo database is `DATABASE_URL` in `.env` (for example
    `sqlite:///./data/platform.db`, relative to the folder the backend starts in, so `backend/data/platform.db`),
-   else `data/ops.db` at the repo root. Move it aside rather than delete it (history is append-only):
+   else `data/ops.db` at the repo root. An agent never reads `.env` (the repo guard hook blocks it): ask the
+   operator to check it in their own terminal. Move the database aside rather than delete it (history is
+   append-only):
    ```bash
-   grep '^DATABASE_URL=' .env
    mv backend/data/platform.db backend/data/platform-$(date +%H%M).db.bak
    ```
-2. Check `.env` without printing it:
-   ```bash
-   grep -c '^LLM_API_KEY=.\+' .env && grep '^LLM_MODEL=' .env
-   ```
-   Expect `gemini-3.5-flash-lite`.
+2. The model is checked in step 5 from the running backend (`/api/platform/status`), not by reading `.env`.
 3. Make sure `config/agent.yaml` has `autonomy.default: L1` and `kill_switch: false`. A demo that ran `POST /autonomy` rewrites this file.
 4. Start everything:
    ```bash
@@ -32,4 +29,4 @@ description: Reset the demo laptop to a clean, known state before a judging slot
 
 ## Guardrails
 - Never commit `.env` or a demo database.
-- Don't change code, prompts or config files after the 08:00 freeze. Toggling autonomy in the running app is fine.
+- Don't change code, prompts or config files after the 09:30 freeze (confirmed by the judges). Toggling autonomy in the running app is fine.

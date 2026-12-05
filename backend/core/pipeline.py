@@ -20,7 +20,7 @@ from core.model import Bundle
 from core.ports import Reasoning
 from core.safety import SafetyContext, run_chain
 from core.slo import budget as budget_mod
-from core.slo import burn, indicator
+from core.slo import burn, indicator, latency
 from core.slo.exclusions import rules_from_config
 from core.timeutil import label_minutes, parse_ts, to_bst_iso
 
@@ -98,6 +98,36 @@ def _change_view(ch) -> dict:
             "synced_at": to_bst_iso(ch.synced_at), "message": ch.message, "repository": ch.repository}
 
 
+def tiers_view(tiers: list) -> list[dict]:
+    return [{"tier": t.tier, "long": t.long, "short": t.short, "factor": t.factor, "action": t.action,
+             "burn_long": t.burn_long, "burn_short": t.burn_short, "state": t.state,
+             "projected_fire_at": to_bst_iso(t.projected_fire_at), "assumption": t.assumption} for t in tiers]
+
+
+def latency_of(bundle: Bundle, slo: dict, service: str | None, reading: str):
+    """R8 latency SLI from the bundle's histograms; threshold, objective and guard come from config."""
+    if not bundle.histograms:
+        return None
+    cnt = slo.get("counters") or {}
+    if cnt.get("latency_threshold_ms") is None or cnt.get("latency_objective") is None:
+        return latency.LatencyResult(0.0, 0.0, service, 0.0, 0.0, [], [], missing=(
+            "set counters.latency_threshold_ms and counters.latency_objective in config/slo.yaml"))
+    return latency.evaluate(bundle.histograms, service=service, threshold_ms=float(cnt["latency_threshold_ms"]),
+                            objective=float(cnt["latency_objective"]), ladder=slo.get("burn_rate_ladder", []),
+                            min_requests=float(cnt.get("min_requests", 0)), window_start=bundle.window_start,
+                            window_seconds=bundle.window_seconds, reading=reading)
+
+
+def latency_view(lat) -> dict | None:
+    if lat is None:
+        return None
+    return {"service": lat.service, "threshold_ms": lat.threshold_ms, "objective": lat.objective,
+            "good_bucket": f"le={lat.threshold_ms:g}" if lat.threshold_ms else None,
+            "decision_window": {"good": lat.good, "total": lat.total, "sli": lat.sli},
+            "baseline": lat.baseline, "routes": lat.routes, "missing": lat.missing,
+            "ladder": tiers_view(lat.ladder)}
+
+
 def _guard_view(g) -> dict:
     return {"guard": g.guard, "result": g.result, "reason": g.reason, "approver_role": g.approver_role}
 
@@ -124,6 +154,7 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
     tiers = burn.evaluate(slo.get("burn_rate_ladder", []), ind.errors, ind.total, bundle.window_start,
                           bundle.window_seconds, objective, reading)
     single = burn.burn_factor(ind.rate, objective)
+    lat = latency_of(bundle, slo, service, reading)
 
     # Correlate + Attribute (R2)
     sigs = classify.signals(bundle)
@@ -134,7 +165,8 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
     shed = next((e.removed for e in ind.exclusions
                  for r in rules if r.id == e.id and r.metric_match and "status" in r.metric_match), 0)
     sev, sev_reason = blast_mod.severity(tiers, att, bundle, decision_time, single, shed, reading,
-                                         float((slo.get("severity") or {}).get("projected_page_horizon_minutes", 15)))
+                                         float((slo.get("severity") or {}).get("projected_page_horizon_minutes", 15)),
+                                         latency=lat)
     autonomy = agent.get("autonomy", {}) or {}
     plan = ladder.build(att, autonomy.get("per_action", {}) or {})
     if plan:
@@ -179,7 +211,9 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
     move("DETECTED", "incident_detected", {"title": title, "scenario": bundle.scenario, "reading": reading,
                                            "decision_time": to_bst_iso(decision_time)})
     events.append(("indicator_computed", {"objective": objective, "user_visible_rate": ind.rate,
-                                          "burn_single_window": single, "metric_path_agrees": agrees}))
+                                          "burn_single_window": single, "metric_path_agrees": agrees,
+                                          "latency_sli": lat.sli if lat else None,
+                                          "latency_firing_tiers": [x.tier for x in lat.firing] if lat else []}))
     events.append(("severity_changed", {"level": sev, "reason": sev_reason}))
     move("ATTRIBUTING", "attribution_started", {"signals": len(sigs)})
     if att.state == "ATTRIBUTED" and chosen:
@@ -209,9 +243,7 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
     else:
         move("NEEDS_REVIEW", "cause_declined", {"missing_evidence": att.missing_evidence, "question": att.question})
 
-    ladder_view = [{"tier": t.tier, "long": t.long, "short": t.short, "factor": t.factor, "action": t.action,
-                    "burn_long": t.burn_long, "burn_short": t.burn_short, "state": t.state,
-                    "projected_fire_at": to_bst_iso(t.projected_fire_at), "assumption": t.assumption} for t in tiers]
+    ladder_view = tiers_view(tiers)
     view = {
         "title": title,
         "status": status,
@@ -232,6 +264,7 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
                        "consumed_pct": bud.consumed_pct, "remaining_pct": bud.remaining_pct},
             "ladder": ladder_view,
             "single_window": {"window": label_minutes(bundle.window_seconds), "burn": single},
+            "latency": latency_view(lat),
         },
         "candidates": [{"id": c.id, "object": c.object, "field": c.field, "old": c.old, "new": c.new,
                         "change": _change_view(c.change), "mechanism": c.mechanism, "checks": c.checks,
@@ -242,6 +275,7 @@ def run(bundle: Bundle, slo: dict, agent: dict, reading: str, reasoner: Reasonin
             "distinguishing_metric": att.distinguishing_metric, "ai": ai,
             "human": {"decision": None}, "missing_evidence": att.missing_evidence, "question": att.question,
             "sources_searched": att.sources_searched, "precedents": att.precedents, "unknowns": att.unknowns,
+            "suspects": att.suspects,
         },
         "evidence": evidence_store(bundle),
         "blast": {"services": bl.services, "routes": bl.routes, "pods": bl.pods, "internal_rate": bl.internal_rate,
