@@ -158,3 +158,13 @@ Cut order if behind: C8 → C7 → C4's critic role. Never cut: C1, C2, C3.
   - Found by content: a mesh object, a limit field whose value went down, and a service the edge calls. Test: `test_suspects`.
 - **Team skills:** `backend-done` and `new-seed-check` now use repo-root paths (`backend/tests/test_architecture.py`, `backend/tools/judge_check.sh`), so Nabin's skill checker passes.
 - **New seed (seed 7):** 309 passed, 21 skipped, 1 xfail. Only the 2 checks that pin the original SHA fail, as designed.
+
+### C11 · QA bug fixes and freeze housekeeping: done (07:00)
+- **#64:** a rejected action shows **REJECTED** in the API view, with who rejected it, why, and the rejected args hash; a later approval supersedes the rejection. The incident moves to NEEDS_REVIEW only when no other action is left to decide (`still_to_decide` in the reply).
+- **#65:** B's ruled-out "the stable service is broken" now states the measured stable failure rate instead of "inside its objective".
+- **#60:** a failed "Ask AI again" for the same facts no longer hides the AI answer already given; the failure is shown beside it (`retry_failed`) and stays in the history.
+- **#47 (text only):** a tier projected beyond the paging horizon is named in the severity reason. The level stays SEV-2: changing levels this close to the freeze was not worth the risk.
+- Tests: `test_review_fixes` (3), plus one in `test_ai`.
+- **Freeze moved to 09:30** (judges, about 05:50 BST). The note is in CLAUDE.md, MASTER_PLAN (clock, timeline, P5, checklist) and as a marked team note in RULEBOOK; the official text is unchanged. Tag `v1.0-freeze` at 09:20, which is the hook's tag time.
+- MASTER_PLAN: T2-S1..T2-S4 ticked (done for CP2, with their evidence).
+- Final run on merged `main` `67d47e2` before these fixes (06:10–06:15): preflight 11 of 11 gates passed; live API drill passed for A (end to end, 1.64 %), R (output, output, tool, policy, held, held, budget → ESCALATED), N (latency fires, availability doesn't), Q (2 injection flags, cause unchanged) and J (unproven suspect).
