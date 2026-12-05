@@ -64,7 +64,12 @@ class TraceQuery(Protocol):
         ...
 
 
-class ChangeEventSource(Protocol): ...
+class ChangeEventSource(Protocol):
+    name: str
+
+    def recent(self, start: datetime, end: datetime, limit: int = 20) -> dict[str, Any]:
+        """{adapter, ok, changes: [{commit_sha, author, committed_at, message, files, untrusted}], error}."""
+        ...
 
 
 class Remediation(Protocol): ...
