@@ -91,6 +91,12 @@ def severity(ladder: list[TierResult], attribution: Attribution, bundle: Bundle,
     if shed:
         return "SEV-2", (f"edge limiter shed {shed:,} requests (excluded); user-visible burn "
                          f"{single_window_burn:.1f}x below every page threshold")
+    later = [t for t in ladder if t.projected_fire_at]
+    if later and single_window_burn >= 1:
+        t = later[0]
+        return "SEV-2", (f"user-visible burn {single_window_burn:.1f}x; tier {t.tier} projected to page at "
+                         f"{to_bst_iso(t.projected_fire_at)} (short {t.burn_short:.1f}x >= {t.factor:g}, long "
+                         f"{t.burn_long:.1f}x catching up), beyond the {horizon_minutes:g}-minute paging horizon")
     if single_window_burn >= 1:
         return "SEV-2", f"user-visible burn {single_window_burn:.1f}x, below every page threshold"
     if attribution.state != "ATTRIBUTED":

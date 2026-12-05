@@ -215,7 +215,9 @@ class Sardar:
                 stale["stale_llm"] = {"narrative": done[-1]["payload"]["output"]["narrative"], "ts": done[-1]["ts"]}
                 return stale
             return self._label(rules_ai, "rules (AI analysis pending)")
-        last = current[-1]
+        completed = [e for e in current if e["type"] == "reasoning_completed"]
+        last = completed[-1] if completed else current[-1]
+        retry = current[-1] if completed and current[-1] is not last else None
         p = last["payload"]
         if last["type"] != "reasoning_completed":
             why = {"reasoning_failed": f"provider failed: {p.get('error')}",
@@ -233,6 +235,9 @@ class Sardar:
               "generated_at": last["ts"], "latency_ms": p.get("latency_ms"),
               "rules_baseline": {"intent": rules_ai.get("intent"), "narrative": rules_ai.get("narrative"),
                                  "unknowns": rules_ai.get("unknowns")}}
+        if retry:  # the same facts were asked again and that attempt failed: keep the answer, say so
+            ai["retry_failed"] = {"type": retry["type"], "ts": retry["ts"],
+                                  "error": retry["payload"].get("error") or retry["payload"].get("reason")}
         view["attribution"]["ai"] = ai
         return ai
 
