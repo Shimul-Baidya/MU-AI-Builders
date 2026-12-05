@@ -212,6 +212,24 @@ Marks: ✓ as expected · ✗ wrong or missing (Issue filed) · ~ differs from t
 
 Full run: 451 passed, 19 skipped, 1 expected failure; seed 7 acceptance: 327 passed, 19 skipped, 1 expected failure; `scripts/tests` 48 passed (EVIDENCE EV-18).
 
+## Final QA run (5 Dec, 07:01–07:27, `67094a1`, live Gemini)
+
+| Check | Observed | ✓/✗ | Issue |
+|---|---|---|---|
+| Part I chains A, E, G (to resolved); B, C, D, F, H | as expected | ✓ | |
+| Part II I–Q through API/UI; R from script and Lab | as expected; J declines (expected failure) | ✓ | |
+| Autonomy L3 from the top bar; kill switch; take over; roles | as expected | ✓ | |
+| Config recompute; Learn calibration and export; SLO Lab and export; Changes filter; rephrase | as expected | ✓ | |
+| Rejected action | shows REJECTED, others stay open; **a new approval is still accepted and the action executes** | ✗ | #64 |
+| B ruled-out text | states the stable failure rate | ✓ | #65 |
+| Failed AI retry | live note stays | ✓ | #60 |
+| D corrected severity text | names the projected tier | ✓ | #47 |
+| Long fallback label | truncated | ✓ | #66 |
+| R from the Scenario Lab | faulty-model run starts | ✓ | #72 |
+| First AI note on A | provider HTTP 503 → labelled rules fallback | — | |
+
+Automated: 455 passed, 19 skipped, 1 expected failure; seed 7: 327 / 19 / 1; `scripts/tests` 70 passed (EVIDENCE EV-19).
+
 ## Part II (from T3-SH1)
 
 | Check | Expected | Observed | ✓/✗ | Issue |
