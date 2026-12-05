@@ -63,7 +63,7 @@ npm run dev
 ```
 Open **http://localhost:5173**. On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the script policy.
 
-The top bar must show **API ok** and the sidebar switch must say **Real API**. If you see a yellow "API unreachable" banner, the backend is not running and the UI is showing built-in mock data. The **Simulated backend** switch is only for features the backend does not have yet (agent trajectory, take over, plan edit) and is labelled whenever it is on. Nothing shown in either mode comes from our backend.
+The top bar must show **API ok** and the sidebar switch must say **Real API**. If you see a yellow "API unreachable" banner, the backend is not running and the UI is showing built-in mock data. The **Simulated backend** switch is an in-browser simulator, labelled whenever it is on; keep it off. Nothing shown while it is on, or under that banner, comes from our backend.
 
 **4. AI key (optional).** Copy `.env.example` to `.env` in the repo root and set `LLM_MODEL=gemini-3.5-flash-lite` and your own `LLM_API_KEY` (Google AI Studio, free tier). The backend reads the `LLM_*` lines at start-up. `.env` is git-ignored; never commit it. Without a key everything still works: the explanation comes from the rules adapter and is labelled `RULES FALLBACK`.
 
