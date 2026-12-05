@@ -173,9 +173,13 @@ def approve(state: IncidentState, body: dict, actor: str, role: str, args_hash_o
         return Outcome([("approval_granted", base)], {"approved": action.id, "args_hash": expected})
     if decision == "reject":
         events = [("approval_rejected", base)]
-        if can_move(state.status, "NEEDS_REVIEW"):
+        decided = {e["payload"].get("action_id") for e in state.events
+                   if e["type"] in ("approval_granted", "approval_rejected", "action_requested", "action_executed")}
+        pending = [a.id for a in (state.plan.actions if state.plan else [])
+                   if a.id != action.id and a.id not in decided and a.action != "escalate" and a.state != "REFUSED"]
+        if not pending and can_move(state.status, "NEEDS_REVIEW"):
             events.append(("review_requested", {"by": actor, "status": _move(state.status, "NEEDS_REVIEW")}))
-        return Outcome(events, {"rejected": action.id})
+        return Outcome(events, {"rejected": action.id, "still_to_decide": pending})
     if not can_move(state.status, "ESCALATED"):
         return _invalid(state, "ESCALATED", "escalate")
     return Outcome([("incident_escalated", {**base, "reason": body.get("rationale") or "escalated by a human",

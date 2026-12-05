@@ -154,6 +154,12 @@ def overlay(view: dict, events: list[dict]) -> dict:
         elif e["type"] == "action_executed":
             by_action[aid] = {"state": "EXECUTED", "executed_at": e["ts"], "before": p.get("before"),
                               "after": p.get("after"), "reverted_by": p.get("reverted_by"), "actor": p.get("actor")}
+        elif e["type"] == "approval_rejected":
+            by_action[aid] = {"state": "REJECTED", "rejected_at": e["ts"], "actor": p.get("actor"),
+                              "role": p.get("role"), "rationale": p.get("rationale"),
+                              "args_hash_rejected": p.get("args_hash")}
+        elif e["type"] == "approval_granted" and by_action.get(aid, {}).get("state") == "REJECTED":
+            by_action.pop(aid)  # a later approval supersedes the rejection
     runbooks = skills()
     for a in (view.get("plan") or {}).get("actions", []):
         a["skill"] = skill_rules.summary(skill_rules.for_action(runbooks, a["action"], a.get("channel")))

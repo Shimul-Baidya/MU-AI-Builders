@@ -271,3 +271,16 @@ def test_the_retry_model_comes_from_config(monkeypatch):
     monkeypatch.delenv("LLM_FALLBACK_MODEL", raising=False)
     c = LlmClient.from_env({"retry_model": "lite", "timeout_seconds": 8})
     assert c.fallback_model == "lite" and c.timeout == 8 and c.attempts == 2
+
+
+def test_a_failed_retry_keeps_the_answer_for_the_same_facts(env):
+    """#60: Ask AI again failing for unchanged facts must not hide the answer already given for them."""
+    api, fake, iid, view = env
+    fake.replies.append(reply_for(view))
+    api.post(f"/api/incidents/{iid}/explain")
+    fake.replies.append(LlmError("provider answered HTTP 503"))
+    api.post(f"/api/incidents/{iid}/explain")
+    ai = api.get(f"/api/incidents/{iid}").json()["attribution"]["ai"]
+    assert ai["adapter"] == "llm (fake-model)" and ai["narrative"].startswith("Explained from")
+    assert ai["retry_failed"]["type"] == "reasoning_failed" and "503" in ai["retry_failed"]["error"]
+    assert types(api, iid)[-1] == "reasoning_failed"  # the failure is still recorded in the history

@@ -533,8 +533,12 @@ def _alternatives(bundle: Bundle, sigs: list[Signal], chosen: Candidate | None) 
                         "why": f"{int(ready[0].value)} of {int(spec[0].value)} replicas are ready; only "
                                f"{chosen.object.split('/', 1)[1]} is failing"})
     if chosen.mechanism == "canary_regression":
+        stable = [q for q in bundle.requests if not q.is_canary]
+        failed = sum(1 for q in stable if q.failed)
+        rate = (f"{failed / len(stable):.2%} ({failed:,} of {len(stable):,})" if stable
+                else "unknown (no stable requests)")
         out.append({"what": "the stable service is broken",
-                    "why": "the failures carry the canary subset; stable traffic is inside its objective"})
+                    "why": f"the failures carry the canary subset; stable traffic fails at {rate}"})
     return out
 
 
