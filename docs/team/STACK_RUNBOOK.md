@@ -3,9 +3,7 @@
 Owner: Nabin (T2-N1, T3-N1, T4-N1). Exact commands to run the platform behind the load balancer, the telemetry stack and the fault tests, plus what to record for `docs/EVIDENCE.md`. Run every command from the repo root.
 
 **Status (4 Dec, 23:25 BST): sections 2 to 5 were run on Nabin's laptop** (Apple M1, 8 GB RAM, Docker Desktop 29.6.1). The latest kill test was on `dev-ops` `0cc026b` (backend with PR #61): 20 of 20 ok, replay applied once. The results are in the "Observed" lines below and in `docs/EVIDENCE.md` (EV-12, EV-13). Both stacks together used under 400 MB of memory. The platform files (`stack/compose.platform.yml`, `stack/platform/`, `stack/lb/nginx.platform.conf`, `scripts/kill_one_api.sh`) are on the `dev-ops` branch, in PR #59.
-- **Still waiting (Shimul):**
-  - the live Prometheus, Loki and Tempo adapters (T4-S1). Until then the platform does not read the telemetry stack, so its reaction to the R7 faults cannot be checked;
-  - the platform's own telemetry (T4-S2, section 6). The backend does not send any yet.
+- **Update (5 Dec, 08:25 BST):** live query adapters and the platform's own telemetry are built (EV-20). The live adapters answer `GET /api/telemetry` only; incidents are still analysed from the replayed window, so the platform's reaction to the R7 faults is limited to reporting a backend that cannot answer.
 
 | Section | Requirement | Files |
 |---|---|---|
@@ -240,7 +238,7 @@ Run each with the platform's live adapters switched on (Config page or `config/a
 
 Stop the extra Collector afterwards with `docker compose -f stack/docker-compose.yml -f stack/faults/docker-compose.faults.yml down` (add `-v` to wipe Prometheus data).
 
-**Observed on the stack (4 Dec; EV-13).** The platform's reaction was not tested, because the live adapters do not exist yet (T4-S1).
+**Observed on the stack (4 Dec; EV-13).** The platform's reaction was not tested then; the live adapters were built on 5 Dec and have not been run against these two faults.
 - **Split tail sampler (20:22 BST):** all 4 error traces of the `http2` variant arrived incomplete, 2 of 3 spans each. Without `--split`, error traces arrive complete.
 - **Collector outage (20:23:31–20:25:02 BST):**
   - during it, a replay failed with `Connection refused` and Prometheus showed `otel-collector` down;
@@ -250,7 +248,9 @@ Stop the extra Collector afterwards with `docker compose -f stack/docker-compose
 
 ## 6. The platform's own telemetry (R13)
 
-`stack/compose.platform.yml` sets `OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4318`, `OTEL_SERVICE_NAME` and `service.instance.id` (api-1, api-2, worker-1). When the telemetry stack is up, the platform's spans, metrics and logs go to the same Collector. Prometheus then scrapes them from the Collector's `:8889` exporter, so `stack/prometheus.yml` needs no change. In Tempo, `{resource.service.name="cha-bagan-api"}` shows our own spans, one per pipeline stage, tool call and LLM call (T4-S2). For uvicorn on the host, export the same variables with `localhost` instead of `host.docker.internal`.
+`stack/compose.platform.yml` sets `OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4318`, `OTEL_SERVICE_NAME` and `service.instance.id` (api-1, api-2, worker-1). When the telemetry stack is up, the platform sends a span per request and per applied action, plus request and action metrics, to the same Collector (no logs). Prometheus scrapes the metrics from the Collector (`chabagan_*`). `GET /api/platform/status` shows `own_telemetry`. An own SLO and a dead-man's switch alert are not built. For uvicorn on the host, export the same variables with `localhost` instead of `host.docker.internal`.
+
+**Live adapters.** In `config/adapters.yaml` set `metrics_query: prometheus`, `log_query: loki`, `trace_query: tempo`, then `curl localhost:8080/api/telemetry`. Set them back to `fixtures` afterwards. The default Prometheus holds no fixture counters, so an empty metric answer there is expected (section 4 covers the backfill).
 
 ## 7. What to paste into `docs/EVIDENCE.md`
 

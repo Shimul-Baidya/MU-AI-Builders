@@ -27,7 +27,7 @@ Nothing in this plan adds to or replaces the product's runtime guardrails.
 
 ## Not in these chunks
 
-- **R7 platform reaction to telemetry faults** needs the live adapters (T4-S1).
+- **R7 platform reaction to telemetry faults** needs incidents analysed from live data (T4-S1). The query adapters were added afterwards (EV-20).
 - **Team tasks** (T5-ALL: rehearsals, freeze tag) are done together before 08:00.
 
 ## Results (02:52 BST, 5 Dec)
@@ -41,6 +41,10 @@ Nothing in this plan adds to or replaces the product's runtime guardrails.
 | 5 Skills | `scripts/tests/test_agent_skills.py` | passed |
 | 6 Hardening and chaos test | rebuilt stack: smoke, API kill (20/20), worker kill | passed; applied once |
 | 7 Records | ADR-007, C4, runbook, EV-17 | written |
+
+## Added after these chunks (5 Dec, 07:50 to 08:30)
+
+Parts drawn in `docs/c4.md` that had no code: live query adapters, correlate stage, own telemetry, Git remediation saga, 72-hour counter evaluator, Git change events, clock and notification adapters. Defaults are unchanged. What each one does and does not do is in `docs/c4.md` section 3; test results are in EV-20.
 
 ## What to show the judges (60 seconds)
 

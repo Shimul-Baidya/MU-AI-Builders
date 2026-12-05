@@ -97,7 +97,8 @@ VERIFICATION_REQUIRED, NOTHING_TO_CONFIRM; 403 FORBIDDEN_ROLE; 404 UNKNOWN_REFER
 
 ## Not built yet (honest list)
 
-Four-role agent crew, trajectory and fault adapter (T3-S1, T3-S2), a real Git repository for the PR saga with
-compensation (T3-S3; simulated today), Part II advanced fixtures (only partially parsed today: they answer
-NEEDS_REVIEW), live telemetry adapters (T4-S1), self-observability beyond `/platform/status` (T4-S2). DI from
-`config/adapters.yaml` is still hard-wired in `app/main.py`.
+The gitops variants of the Git saga (T3-S3), `/slo/advanced/{scenario}` and backend rule export (T3-S5; the
+evaluator is at `/incidents/{id}/slo/counters`), analysing an incident from live telemetry (T4-S1; the live
+adapters answer `/telemetry` only), an own SLO, dead-man's switch and alert engine (T4-S2), fixture-against-live
+contract tests (T4-S4). The Git saga (`remediation: git_pr`) and Git change events work on a local repository;
+the default remediation is the simulated cluster.

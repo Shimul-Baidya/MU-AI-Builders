@@ -60,7 +60,9 @@
 
 ## How we check it
 
-All planned, owned by Shimul unless noted:
+Update 5 Dec: the `git_pr` adapter and the Saga are built and selected with `remediation: git_pr` in `config/adapters.yaml` (default `simulated_cluster`). G was run through it on the Docker stack (EVIDENCE EV-20); compensation order is covered by `tests/unit/test_git_pr.py`. The gitops variants below are still planned.
+
+Checks:
 - **G:** out-of-band rollback REFUSED by `SelfHealOwnershipGuard`, escalated, Git PR path proposed at L1, then approve, merge, sync confirmed and verify. Alert 3 fires (T2-S1, T3-S3, T4-S2).
 - **`gitops-revert-conflict`:** the PR diff touches one field only. The emergency change is untouched or named in a HOLD (T3-S3).
 - **`gitops-sync-window`:** no false refusal, and the expected sync time is shown (T3-S3).
