@@ -90,3 +90,11 @@ def test_objective_and_threshold_come_from_config():
     assert not latency_of(B, cfg(0.9), "payments-api", "part1").firing  # 22 % slow is 2.2x of a 10 % budget
     unset = latency_of(B, {"counters": {}}, "payments-api", "part1")
     assert unset.ladder == [] and "latency_objective" in unset.missing
+
+
+def test_the_measured_long_window_is_shown_beside_the_assumption():
+    """#76: under part1 the 5-minute burn is carried into the 1 h window; the real 1 h burn is shown too."""
+    t1 = run([hist(GRAY)]).ladder[0]
+    m = run([hist(GRAY)]).measured[1]
+    assert round(m["burn_long"], 2) == 2.75  # 55 min at 1 % + 5 min at 22 % over the real hour
+    assert t1.state == "FIRING" and "measured over the real 1h: 2.7x" in t1.assumption

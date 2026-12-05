@@ -72,3 +72,14 @@ def test_a_tier_projected_beyond_the_horizon_is_named(api):
         pytest.skip("no tier projected beyond the paging horizon in this fixture")
     reason = view["severity"]["reason"]
     assert f"tier {later[0]['tier']} projected to page at" in reason and "below every page threshold" not in reason
+
+
+def test_a_rejected_action_cannot_be_approved_again(api):
+    """#64 (rest): after a rejection the same arguments cannot be approved; editing the plan proposes it again."""
+    view = replay(api, "A", "corrected")
+    act = next(a for a in view["plan"]["actions"] if a["state"] in ("HELD", "READY") and a["action"] != "escalate")
+    assert reject(api, view, act).status_code == 200
+    body = {"plan_id": view["plan"]["id"], "action_id": act["id"], "decision": "approve",
+            "args_hash": act["args_hash"], "rationale": "changed my mind", **SRE}
+    r = api.post(f"/api/incidents/{view['id']}/approvals", json=body)
+    assert r.status_code == 409 and r.json()["error"] == "ACTION_REJECTED"

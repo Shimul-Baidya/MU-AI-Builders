@@ -60,6 +60,14 @@ def compute(bundle: Bundle, rules: list[ExclusionRule], attribution: Attribution
     return Blast(services, routes, pods, internal, user_visible_rate, amp, load, counters)
 
 
+def _measured_note(latency, t: TierResult) -> str:
+    m = (latency.measured or {}).get(t.tier)
+    if not m or t.burn_long is None or m["burn_long"] >= t.factor:
+        return ""
+    return (f". Assumption: the {t.short} burn is carried into the {t.long} window (reading part1); measured over "
+            f"the real {t.long} it is {m['burn_long']:.1f}x, so on the 72 h data this tier has not paged yet")
+
+
 def severity(ladder: list[TierResult], attribution: Attribution, bundle: Bundle, decision_time: datetime,
              single_window_burn: float, shed: int, reading: str, horizon_minutes: float,
              latency=None) -> tuple[str, str]:
@@ -75,7 +83,7 @@ def severity(ladder: list[TierResult], attribution: Attribution, bundle: Bundle,
         return "SEV-1", (f"latency SLI tier {t.tier} firing: long {t.burn_long:.1f}x / short {t.burn_short:.1f}x >= "
                          f"{t.factor:g} ({t.long}/{t.short}); {share:.1%} of requests slower than "
                          f"{latency.threshold_ms:g} ms in the last {label_minutes(bundle.window_seconds)}; "
-                         "availability is not paging")
+                         "availability is not paging" + _measured_note(latency, t))
     soon = [t for t in ladder if t.projected_fire_at
             and t.projected_fire_at - decision_time <= timedelta(minutes=horizon_minutes)]
     if soon:

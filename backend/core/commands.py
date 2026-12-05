@@ -160,6 +160,13 @@ def approve(state: IncidentState, body: dict, actor: str, role: str, args_hash_o
     base = {"plan_id": body["plan_id"], "action_id": action.id, "action": action.action, "target": action.target,
             "args_hash": expected, "actor": actor, "role": role, "rationale": body.get("rationale")}
     if decision == "approve":
+        last = next((e for e in reversed(state.events) if e["type"] in ("approval_granted", "approval_rejected")
+                     and e["payload"].get("action_id") == action.id), None)
+        if last and last["type"] == "approval_rejected" and last["payload"].get("args_hash") == expected:
+            p = last["payload"]
+            return _fail(409, "ACTION_REJECTED", f"{action.action} was rejected by {p.get('actor')} "
+                         f"({p.get('role')}); edit the plan to propose it again",
+                         {"action_id": action.id, "rejected_by": p.get("actor"), "rationale": p.get("rationale")})
         if body.get("args_hash") and body["args_hash"] != expected:
             return _fail(409, "APPROVAL_REQUIRED", "approval does not match the current action arguments; review again",
                          {"expected_args_hash": expected, "got": body["args_hash"], "args": action.args})
