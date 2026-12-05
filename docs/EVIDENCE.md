@@ -440,5 +440,6 @@ Each entry states: **requirement · label · environment · workload · steps ·
   - #66 **fixed:** the long fallback label is truncated inside its box.
   - #72 **fixed:** the Scenario Lab runs R as a faulty-model run (it uses scenario A's incident, which it leaves ESCALATED).
   - #64 **partly fixed:** a rejected action shows REJECTED in the API and UI, the incident stays AWAITING_APPROVAL while another action is open, and executing it right away is refused. **But** a later approval of the same action is accepted (200), it returns to APPROVED, and it can then be executed (202; A, corrected reading). Both decisions are recorded in history. The UI says a new plan is needed.
+- **N, a discrepancy (#76):** the incident reports latency tier 1 firing with long = short = 21.9× (the long window is extrapolated from the short one). From the fixture's own counters the 1 h burn is 11.1×, as the SLO Lab shows; 5 m is 22.1×.
 - **One live-model failure:** the first note on A fell back to rules on `HTTP 503` from the provider, labelled; later notes came from the model.
 - **Limitations:** one pass on one laptop; remediation simulated; 72 h tiers, merchant SLI and calibration are computed in the browser; the UI's new pages were exercised only as listed.
