@@ -15,7 +15,7 @@ from core.attribution import Attribution
 from core.model import Bundle
 from core.slo.burn import TierResult
 from core.slo.exclusions import ExclusionRule
-from core.timeutil import to_bst_iso
+from core.timeutil import label_minutes, to_bst_iso
 
 
 @dataclass(frozen=True)
@@ -61,12 +61,21 @@ def compute(bundle: Bundle, rules: list[ExclusionRule], attribution: Attribution
 
 
 def severity(ladder: list[TierResult], attribution: Attribution, bundle: Bundle, decision_time: datetime,
-             single_window_burn: float, shed: int, reading: str, horizon_minutes: float) -> tuple[str, str]:
+             single_window_burn: float, shed: int, reading: str, horizon_minutes: float,
+             latency=None) -> tuple[str, str]:
     firing = [t for t in ladder if t.state == "FIRING"]
     if firing:
         t = firing[0]
         return "SEV-1", (f"tier {t.tier} firing: long {t.burn_long:.1f}x / short {t.burn_short:.1f}x >= "
                          f"{t.factor:g} ({t.long}/{t.short}, reading: {reading})")
+    slow = latency.firing if latency is not None else []
+    if slow:
+        t = slow[0]
+        share = (1 - latency.sli) if latency.sli is not None else 0.0
+        return "SEV-1", (f"latency SLI tier {t.tier} firing: long {t.burn_long:.1f}x / short {t.burn_short:.1f}x >= "
+                         f"{t.factor:g} ({t.long}/{t.short}); {share:.1%} of requests slower than "
+                         f"{latency.threshold_ms:g} ms in the last {label_minutes(bundle.window_seconds)}; "
+                         "availability is not paging")
     soon = [t for t in ladder if t.projected_fire_at
             and t.projected_fire_at - decision_time <= timedelta(minutes=horizon_minutes)]
     if soon:

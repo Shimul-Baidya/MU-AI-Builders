@@ -5,7 +5,7 @@ description: Rehearse the judges' check. Regenerate every fixture with another s
 # New seed + renamed IDs
 
 ```bash
-cd "$(git rev-parse --show-toplevel)/backend" && tools/judge_check.sh 7      # regenerate, rename, run acceptance
+cd "$(git rev-parse --show-toplevel)" && backend/tools/judge_check.sh 7      # regenerate, rename, run acceptance
 cd "$(git rev-parse --show-toplevel)" && scripts/new_seed_check.sh 42         # regenerate only, any seed
 ```
 **Expected:** only `test_fixture_contract::test_ground_truth_present` fails. It pins the original SHA, which the rename changes on purpose. Every product check passes.

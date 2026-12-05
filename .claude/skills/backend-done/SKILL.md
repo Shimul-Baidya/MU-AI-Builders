@@ -9,7 +9,7 @@ cd "$(git rev-parse --show-toplevel)/backend" && .venv/bin/ruff check . && .venv
 ```
 
 ## Must hold
-- `backend/core/**` imports only the standard library and `core` (`tests/test_architecture.py`).
+- `backend/core/**` imports only the standard library and `core` (`backend/tests/test_architecture.py`).
 - No outcome hard-coded for a record ID, SHA, scenario letter, name or number. Tests pick cases by content.
 - Settings come from config (`config/*.yaml`), not constants. Secrets come only from `.env`, never printed.
 - Unknown IDs → 404, never mapped to a known one.

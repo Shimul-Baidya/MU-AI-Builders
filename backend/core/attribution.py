@@ -76,6 +76,7 @@ class Attribution:
     sources_searched: list[dict] = field(default_factory=list)
     verification: dict | None = None  # observed in telemetry when a revert already reached the cluster
     precedents: list[dict] = field(default_factory=list)  # earlier operator corrections that shaped this decision
+    suspects: list[dict] = field(default_factory=list)  # not proven, not ruled out: a human decides
 
 
 def stem(service: str) -> str:
@@ -86,6 +87,46 @@ def stem(service: str) -> str:
 def is_write(ch: ChangeEvent) -> bool:
     """A Kubernetes read (get/list/watch) is not a change."""
     return ch.source != "k8s_audit" or str(ch.extra.get("verb", ch.field)).lower() in WRITE_VERBS
+
+
+LIMIT_FIELD = re.compile(r"connectionPool|max[A-Z]|[Ll]imit")
+
+
+def _number(v) -> float | None:
+    try:
+        return float(str(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def unproven_suspect(bundle: Bundle, ch: ChangeEvent) -> dict | None:
+    """A cut to a capacity limit on a service the edge service calls, when no mechanism was observed.
+
+    Saying "ruled out" would claim the cut is harmless; the data only fails to show it binding. So it is
+    listed as an unproven suspect, with what was and was not observed, and a human decides."""
+    if not is_write(ch) or ch.object_kind not in MESH_KINDS or not LIMIT_FIELD.search(ch.field or ""):
+        return None
+    old, new = _number(ch.previous_value), _number(ch.current_value)
+    if old is None or new is None or new >= old:
+        return None
+    edge = (bundle.context.get("advanced") or {}).get("edge_service") or bundle.edge_service
+    callees = {m.labels["destination_service"] for m in bundle.metrics if m.labels.get("reporter") == "source"
+               and m.labels.get("source_workload") == edge and m.labels.get("destination_service")}
+    dest = next((d for d in sorted(callees) if d == ch.object_name or stem(d) == stem(ch.object_name)), None)
+    if not dest:
+        return None
+    overflow = sum(m.value for m in bundle.metrics if "overflow" in m.name
+                   and any(dest in str(v) for v in m.labels.values()))
+    failed = sum(m.value for m in bundle.metrics if m.name == "istio_requests_total"
+                 and m.labels.get("reporter") == "source" and m.labels.get("destination_service") == dest
+                 and m.labels.get("response_code", "").startswith("5"))
+    when = ch.committed_at.isoformat() if ch.committed_at else "an unknown time"
+    return {"change_id": ch.id, "what": f"{ch.id} {ch.object_ref} {ch.field} {ch.previous_value}->{ch.current_value}",
+            "object": ch.object_ref, "field": ch.field, "old": ch.previous_value, "new": ch.current_value,
+            "why": (f"unproven: {edge} calls {dest}, and this cut its limit from {ch.previous_value} to "
+                    f"{ch.current_value} at {when}. Nothing observed shows the limit binding (overflow "
+                    f"{overflow:g}, 5xx from {dest} {failed:g} in the decision window), so it is neither chosen "
+                    "nor ruled out: confirm or rule it out")}
 
 
 def _sources(bundle: Bundle) -> list[dict]:
@@ -346,8 +387,12 @@ def attribute(bundle: Bundle, sigs: list[Signal], reading: str, metric_cfg: dict
             c.verdict = "ruled_out"
             c.why = _why_not(c, chosen, sigs)
             ruled_out.append({"what": _label(c), "why": c.why, "candidate_id": c.id})
+    suspects: list[dict] = []
     for ch in bundle.changes:
         if ch.id not in used:
+            if not chosen and (suspect := unproven_suspect(bundle, ch)):
+                suspects.append(suspect)
+                continue
             why = "no observed failure mechanism points at this object or field"
             if attempt and attempt.get("target") == ch.object_ref and str(attempt.get("applied_value")) == str(
                     ch.previous_value):
@@ -409,9 +454,15 @@ def attribute(bundle: Bundle, sigs: list[Signal], reading: str, metric_cfg: dict
             missing.append(f"metrics: scrape gap, no data from {gap['from']} to {gap['to']} ({gap['series']} series)")
         question = ("Which change or dependency explains the failures? The evidence does not support a specific "
                     "object, field and value.")
+        for s in suspects:
+            missing.append(f"a signal that {s['object']} {s['field']} at {s['new']} binds (overflow or 5xx from "
+                           "the service it limits)")
+        if suspects:
+            question += " Unproven suspect: " + "; ".join(s["what"] for s in suspects) + ". Confirm or rule it out."
     return Attribution(state, cands, chosen, ruled_out, _distinguishing(bundle, chosen, reading),
                        missing, unknowns, question, onset, _sources(bundle),
-                       observed if chosen and chosen.mechanism == "metastable" else None, used_precedents)
+                       observed if chosen and chosen.mechanism == "metastable" else None, used_precedents,
+                       suspects)
 
 
 def _kind(bundle: Bundle, eid: str) -> str:
