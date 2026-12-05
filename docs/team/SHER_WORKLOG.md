@@ -224,7 +224,7 @@
 - J: reworded the expected-failure reason (team decision). EV-18, README results and limitations, requirement rows, TEST_LOG, T3-SH1 and T4-SH1.
 - Local demo model switched to `gemini-3.5-flash-lite`.
 
-### 07:01–07:30 (5 Dec) · Final QA run after #73 and #74
+### 07:01–07:27 (5 Dec) · Final QA run after #73 and #74
 - Full suite on `6c58390`: 455 passed, 19 skipped, 1 expected failure; seed 7: 327 / 19 / 1; `scripts/tests` 70; frontend build on `67094a1`.
 - Browser run of every page and testable feature with live Gemini; re-tests of #47, #60, #64, #65, #66, #72 (EV-19). #64 reported as partly fixed.
 - Code freeze moved to 09:30 (judges, via the team leader); tag at 09:20.
